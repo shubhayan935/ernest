@@ -950,6 +950,7 @@ function App() {
   const hint = splitSearch(query).hint
   const updateKey = update.state === 'available' ? update.build : update.state
   const delayed = dismissedUpdate === updateKey
+  const hideAutomaticUpdate = !update.manual && (focus || typing && update.state === 'available')
   const shipped = new Map()
   for (const release of updateHistory) {
     for (const item of releaseNotes(release.notes).feedback) {
@@ -1071,10 +1072,11 @@ function App() {
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
     <div className="update-anchor">
-      <UpdateToast status={update} version={version} hidden={delayed || focus || typing && update.state === 'available'}
+      <UpdateToast status={update} version={version} hidden={delayed || hideAutomaticUpdate}
         dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} feedback={feedback} openFeedback={openFeedback} />
     </div>
-    {!delayed && update.state === 'setup' && !focus && (!showingWhatsNew || update.manual) && <ConnectUpdates status={update} dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />}
+    {!delayed && update.state === 'setup' && (update.manual || !focus && !showingWhatsNew) &&
+      <ConnectUpdates status={update} dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />}
     <div className="corner-panels">
       <div className="feedback-slot" data-open={overlay === 'feedback'} inert={overlay !== 'feedback'}>
         <div className="feedback-clip">

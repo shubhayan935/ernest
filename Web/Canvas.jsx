@@ -25,6 +25,7 @@ const nodeTypes = { box: Box }
 function Diagram({ value, change }) {
   const [full, setFull] = useState(false)
   const [color, setColor] = useState(5)
+  const frame = useRef(null)
   const flow = useReactFlow()
   const nodes = value?.nodes ?? []
   const edges = value?.edges ?? []
@@ -45,6 +46,12 @@ function Diagram({ value, change }) {
     if (event.metaKey && event.ctrlKey && event.key === 'f') { event.preventDefault(); event.stopPropagation(); setFull(!full); return }
     if (event.metaKey && event.altKey && event.key === 'l') { event.preventDefault(); event.stopPropagation(); layout(); return }
     const typing = event.target instanceof HTMLTextAreaElement
+    if (typing && event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      frame.current?.focus({ preventScroll: true })
+      return
+    }
     if ((event.key === 'Backspace' || event.key === 'Delete') && !event.target.isContentEditable && !event.target.closest('textarea,input,select')) {
       event.preventDefault()
       event.stopPropagation()
@@ -60,7 +67,7 @@ function Diagram({ value, change }) {
       add({ x: x + (side ? (selected.measured?.width ?? 176) + 56 : 0), y: y + (side ? 0 : 126) }, side ? selected : undefined)
     }
   }
-  return <div className={'diagram' + (full ? ' diagram-full' : '')} tabIndex={0} onKeyDown={key}>
+  return <div className={'diagram' + (full ? ' diagram-full' : '')} ref={frame} tabIndex={0} onKeyDown={key}>
     <div className="diagram-top">
       <span><Icon name="canvas" /> Canvas</span>
       <div>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -31,6 +31,19 @@ test('context menus open at the click and flip away from window edges', () => {
   assert.deepEqual(menuPosition({ x: 50, y: 80 }, 170, 220, 560, 430), { left: 50, top: 80, origin: '0px 0px' })
   assert.deepEqual(menuPosition({ x: 540, y: 400 }, 170, 220, 560, 430), { left: 370, top: 180, origin: '170px 220px' })
   assert.deepEqual(menuPosition({ x: 1, y: 2 }, 170, 220, 560, 430), { left: 8, top: 8, origin: '0px 0px' })
+})
+
+test('slash menus open below when the rendered results fit and otherwise flip above', () => {
+  const line = { left: 125, top: 325, bottom: 345 }
+  assert.deepEqual(slashMenuPosition(line, line, 326, 60, 560, 430), { left: 125, top: 353, maxHeight: 60 })
+  assert.deepEqual(slashMenuPosition(line, line, 326, 286, 560, 430), { left: 125, top: 31, maxHeight: 286 })
+})
+
+test('slash menus stay outside a wrapped query and clamp to the viewport edges', () => {
+  const start = { left: 510, top: 155, bottom: 175 }
+  const caret = { left: 80, top: 180, bottom: 200 }
+  assert.deepEqual(slashMenuPosition(start, caret, 326, 286, 560, 430), { left: 222, top: 208, maxHeight: 210 })
+  assert.deepEqual(slashMenuPosition({ ...start, left: 5 }, caret, 326, 286, 560, 345), { left: 12, top: 12, maxHeight: 135 })
 })
 
 test('draft anchors follow text edits without absorbing boundary insertions or replacements', () => {

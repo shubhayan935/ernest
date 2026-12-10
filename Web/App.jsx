@@ -9,7 +9,7 @@ import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
-import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
@@ -72,6 +72,7 @@ function App() {
   const [slash, setSlash] = useState(null)
   const [slashItems, setSlashItems] = useState(blocks)
   const [slashChosen, setSlashChosen] = useState(0)
+  const slashMenu = useRef(null)
   const [selection, setSelection] = useState(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
@@ -206,11 +207,9 @@ function App() {
       const match = /(?:^|\s)\/([^/\n]{0,55})$/.exec(text)
       if (match) {
         const start = from - match[1].length - 1
-        const coords = editor.view.coordsAtPos(start)
         if (state.current.dismissedSlash === start) return
         setSlash(old => old?.query === match[1] && old?.from === start ? old : {
-          from: start, to: from, query: match[1], x: Math.max(12, Math.min(coords.left, innerWidth - 334)),
-          y: Math.min(coords.bottom + 8, innerHeight - 300),
+          from: start, to: from, query: match[1],
         })
         return
       }
@@ -297,6 +296,7 @@ function App() {
     const session = state.current
     session.loading = true
     setCommentRange(null)
+    setSlash(null)
     session.comments = value.comments ?? []
     loadSnapshot(editor, value)
     setComments(session.comments)
@@ -361,7 +361,7 @@ function App() {
     session.past = restoreHistory ? doc.undo ?? [] : []
     session.future = restoreHistory ? doc.redo ?? [] : []
     session.editAt = 0
-    setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null)
+    setActive(id); setTitle(names(id).at(-1)); setError(''); setSelection(null); selectComment(null)
     setOverlay(current => current === 'comment' ? '' : current)
     apply(value)
     if (!editor.isEditable) editor.setEditable(true, false)
@@ -772,6 +772,21 @@ function App() {
     const timer = setTimeout(() => setNotice(''), 2300)
     return () => clearTimeout(timer)
   }, [notice])
+  useLayoutEffect(() => {
+    const element = slashMenu.current
+    if (!editor || !slash || !element) return
+    const place = () => {
+      const start = editor.view.coordsAtPos(slash.from)
+      const caret = editor.view.coordsAtPos(slash.to, -1)
+      element.style.maxHeight = ''
+      const { width, height } = element.getBoundingClientRect()
+      const { left, top, maxHeight } = slashMenuPosition(start, caret, width, height, innerWidth, innerHeight)
+      Object.assign(element.style, { left: left + 'px', top: top + 'px', maxHeight: maxHeight + 'px' })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [editor, overlay, slash, slashItems])
   useEffect(() => {
     if (!slash) return
     let current = true
@@ -1111,7 +1126,7 @@ function App() {
       <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
       <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
     </div>}
-    {slash && !overlay && <div className="slash-menu" style={{ left: slash.x, top: slash.y }} role="listbox" aria-label="Slash commands">
+    {slash && !overlay && <div ref={slashMenu} className="slash-menu" role="listbox" aria-label="Slash commands">
       <div className="result-label">{slash.query ? 'Best matches' : 'Blocks'}</div>
       {slashItems.map((item, i) => <button key={item[3]} role="option" aria-selected={i === slashChosen}
         className={'slash-row' + (i === slashChosen ? ' selected' : '')} onMouseDown={e => e.preventDefault()} onClick={() => useSlash(item)}>

@@ -60,3 +60,14 @@ import Testing
     #expect(hint.range?.start == format.date(from: "2026-11-30T00:00:00Z"))
     #expect(hint.range?.end == format.date(from: "2026-12-07T00:00:00Z"))
 }
+
+@Test func passageIndexOmitsEmptyMarkdownBlocksAndDecodesEntities() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    try library.create(title: "Draft", markdown: "&nbsp;\n&#160;\n&#xA0;\n---\nTea &amp; toast")
+    let index = try SearchIndex(at: root.appendingPathComponent(".search.sqlite"))
+    index.rebuild(library)
+    let hits = index.search("", hint: parseHint("last week"))
+    #expect(hits.filter { $0.kind == "passage" }.map(\.passage) == ["Tea & toast"])
+}

@@ -672,6 +672,7 @@ function App() {
           {!pages.some(item => item.trashed) && <p className="side-empty">Trash is empty</p>}</div>}
         </div>
       </aside>}
+      <div className="page-workspace">
       <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
@@ -703,8 +704,9 @@ function App() {
           </aside>}
         </div>
       </main>
+      {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
+      </div>
     </div>
-    {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
@@ -730,7 +732,7 @@ function App() {
 
     {['search', 'newTab'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
       <section className="palette" role="dialog" aria-label={overlay === 'search' ? 'Search' : 'New tab'}>
-        <div className="palette-input"><Icon name="search" size={20} /><input autoFocus aria-label="Search" value={query}
+        <div className="palette-input"><Icon name="search" size={20} /><input autoFocus aria-label="Search" value={query} autoCorrect="off" autoCapitalize="off" spellCheck={false}
           placeholder={overlay === 'newTab' ? 'Open a page or create a new one…' : 'Find anything…'} onKeyDown={chooseResult} onChange={e => setQuery(e.target.value)} /><kbd>Esc</kbd></div>
         {hint && <div className="hint-row"><button onClick={() => setQuery(splitSearch(query).query)}>{hint} → {hintLabel || 'Prioritize'} <span>×</span></button></div>}
         <div className="palette-results">

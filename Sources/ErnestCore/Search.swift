@@ -54,8 +54,8 @@ public final class SearchIndex {
                 add("todo", page.title, String(text[marker.upperBound...]), state: text.contains("[ ]") ? "open" : "done")
             } else if text.hasPrefix("#") {
                 add("heading", page.title, text.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
-            } else if !text.isEmpty && !text.hasPrefix("<!--") {
-                add("passage", page.title, text)
+            } else if !text.hasPrefix("<!--"), let passage = cleanPassage(text) {
+                add("passage", page.title, passage)
             }
         }
         for comment in doc["comments"] as? [[String: Any]] ?? [] {
@@ -67,6 +67,31 @@ public final class SearchIndex {
                 if let label = (node["data"] as? [String: Any])?["label"] as? String { add("canvas", page.title, label) }
             }
         }
+    }
+
+    private let entityPattern = /&(#(?:[0-9]+|[xX][0-9a-fA-F]+)|[A-Za-z][A-Za-z0-9]+);/
+
+    private func cleanPassage(_ text: String) -> String? {
+        let named = ["nbsp": " ", "ensp": " ", "emsp": " ", "thinsp": " ", "amp": "&",
+                     "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "copy": "©",
+                     "mdash": "—", "ndash": "–", "hellip": "…"]
+        var decoded = text
+        for match in text.matches(of: entityPattern).reversed() {
+            let name = String(match.1)
+            if let replacement = named[name] {
+                decoded.replaceSubrange(match.range, with: replacement)
+            } else if name.hasPrefix("#") {
+                let number = name.dropFirst()
+                let hex = number.lowercased().hasPrefix("x")
+                if let value = UInt32(hex ? number.dropFirst() : number, radix: hex ? 16 : 10),
+                   let scalar = Unicode.Scalar(value) {
+                    decoded.replaceSubrange(match.range, with: String(scalar))
+                }
+            }
+        }
+        let passage = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        let emptyBlocks: Set<String> = ["", "---", "***", "___", ">", "-", "*", "+"]
+        return emptyBlocks.contains(passage) ? nil : passage
     }
 
     @discardableResult

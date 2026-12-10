@@ -198,15 +198,22 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .feedback-split{display:flex;justify-content:flex-end;gap:3px;margin-bottom:6px}
 .feedback-split button{font-size:11px;border-radius:4px;padding:4px 8px}
 .feedback-split button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
-.app{--feedback-cap:clamp(160px,32dvh,300px)}
+.app{--feedback-cap:clamp(192px,32dvh,300px)}
 .feedback-pop.panel{display:flex;flex-direction:column;max-height:var(--feedback-cap);overflow:auto}
 .feedback-pop .panel-title,.feedback-pop .panel-foot,.feedback-split{flex:none}
 .feedback-pop textarea{min-height:46px}
-.feedback-notes{overflow:auto;min-height:0}
-.feedback-notes:not(:empty){margin-bottom:5px}
+.feedback-notes{overflow:auto;overscroll-behavior:contain;min-height:0}
+.feedback-notes:not(:empty){min-height:44px;margin-bottom:5px}
 .feedback-notes>button{display:block;width:100%;padding:6px;text-align:left;border-radius:5px}
 .feedback-notes>button:hover{background:var(--hover)}
 .feedback-notes>button>span{display:block;font:14px var(--serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-height:680px){
+  .feedback-pop.panel{padding-block:8px}
+  .feedback-pop .panel-title{padding-bottom:2px}
+  .feedback-split{margin-bottom:4px}
+  .feedback-pop textarea{min-height:36px}
+  .feedback-pop .panel-foot{margin-top:5px}
+}
 @media(prefers-reduced-motion:reduce){
   .update-pop.panel{animation:none;transition:none}
   .update-logo[data-state=installing] circle{animation:none}

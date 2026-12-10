@@ -8,6 +8,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private var library: Library!
     private var index: SearchIndex!
     private var windows: [NSWindow] = []
+    private var pageWindows: [String: NSWindow] = [:]
     private var statusItem: NSStatusItem?
     private var todoPage: String?
     private var hints: [String: Hint] = [:]
@@ -73,6 +74,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         guard let window = notification.object as? NSWindow else { return }
         (window.contentView as? WKWebView)?.configuration.userContentController.removeScriptMessageHandler(forName: "ernest")
         windows.removeAll { $0 === window }
+        pageWindows = pageWindows.filter { $0.value !== window }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -145,11 +147,24 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         switch action {
         case "bootstrap":
             return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
+                    "openElsewhere": pageWindows.compactMap { $0.value === web.window ? nil : $0.key },
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
                         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""]
         case "pages": return encoded(library.pages())
-        case "read": return try library.read(page)
+        case "openPage":
+            guard let window = web.window else { throw LibraryError.invalidPage }
+            if let owner = pageWindows[page], owner !== window {
+                owner.makeKeyAndOrderFront(nil)
+                if let target = owner.contentView as? WKWebView { send("focusPage", page, to: target) }
+                return NSNull()
+            }
+            let value = try library.read(page)
+            pageWindows[page] = window
+            return value
+        case "releasePage":
+            if pageWindows[page] === web.window { pageWindows.removeValue(forKey: page) }
         case "save":
+            guard pageWindows[page] === web.window else { throw LibraryError.invalidPage }
             let annotations = try library.save(page, markdown: text, previous: params["previous"] as? String, sidecars: params)
             indexedAt[page] = nil
             if page == todoPage { rebuildStatus() }
@@ -157,11 +172,21 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
             let target = try library.rename(page, title: text)
+            for (id, owner) in pageWindows where id == page || id.hasPrefix(String(page.dropLast(3)) + "/") {
+                let next = id == page ? target : String(target.dropLast(3)) + id.dropFirst(page.count - 3)
+                pageWindows.removeValue(forKey: id)
+                pageWindows[next] = owner
+                if id != page, let view = owner.contentView as? WKWebView { send("renamePage", ["id": id, "next": next], to: view) }
+            }
             if todoPage == page { todoPage = target; rebuildStatus() }
             index.rebuild(library)
             return target
         case "trash":
             let target = try library.remove(page)
+            for (id, owner) in pageWindows where id == page || id.hasPrefix(String(page.dropLast(3)) + "/") {
+                pageWindows.removeValue(forKey: id)
+                if owner !== web.window, let view = owner.contentView as? WKWebView { send("removePage", id, to: view) }
+            }
             if todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true { todoPage = nil; rebuildStatus() }
             index.rebuild(library)
             return target

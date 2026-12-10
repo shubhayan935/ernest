@@ -11,6 +11,9 @@ window.ernest = {
   },
   command(name) { window.dispatchEvent(new CustomEvent('ernest-command', { detail: name })) },
   remoteChange(id) { window.dispatchEvent(new CustomEvent('ernest-reload', { detail: id })) },
+  focusPage(id) { window.dispatchEvent(new CustomEvent('ernest-focus-page', { detail: id })) },
+  renamePage(change) { window.dispatchEvent(new CustomEvent('ernest-rename-page', { detail: change })) },
+  removePage(id) { window.dispatchEvent(new CustomEvent('ernest-remove-page', { detail: id })) },
 }
 
 export function native(action, params = {}) {

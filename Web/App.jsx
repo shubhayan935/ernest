@@ -200,22 +200,30 @@ function App() {
     if (!id || !editor) return
     const session = state.current
     const request = ++session.opening
-    const doc = await send('read', { id })
-    if (request !== session.opening) return
+    session.openingPage = id
+    const doc = await send('openPage', { id })
+    if (!doc) return false
+    if (request !== session.opening) {
+      if (session.openingPage !== id && session.id !== id && !session.tabs?.includes(id)) await send('releasePage', { id })
+      return false
+    }
     const old = session.id
     const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
     session.id = id
     session.previous = doc.markdown
-    session.saveFailed = false
-    session.past = doc.undo ?? []
-    session.future = doc.redo ?? []
+    session.retrySave = false
+    session.past = doc.historyVersion === 1 ? doc.undo ?? [] : []
+    session.future = doc.historyVersion === 1 ? doc.redo ?? [] : []
     session.editAt = 0
     setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null); showCrumbs(false)
     apply(value)
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
     if (!options.reload) {
-      setTabs(list => list.includes(id) ? list : options.newTab || !old ? [...list, id] :
-        list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id])
+      const list = session.tabs ?? []
+      const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
+        list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
+      assignTabs(next)
+      if (old && !next.includes(old)) send('releasePage', { id: old }).catch(() => {})
       if (!options.navigate && session.trail[session.trailIndex] !== id) {
         session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
         session.trailIndex = session.trail.length - 1
@@ -228,6 +236,11 @@ function App() {
       editor.commands.focus('start')
     }
     if (options.passage) findAt(options.passage)
+    return true
+  }
+  function assignTabs(next) {
+    state.current.tabs = next
+    setTabs(next)
   }
   async function create(parent = null) {
     const id = await send('create', parent ? { parent } : {})
@@ -243,7 +256,7 @@ function App() {
       const session = state.current
       session.id = next
       session.trail = session.trail.map(replace)
-      setTabs(list => list.map(replace))
+      assignTabs((session.tabs ?? []).map(replace))
       setActive(next)
       setTitle(names(next).at(-1))
       if (pin) setPin(replace(pin))
@@ -259,7 +272,8 @@ function App() {
       if (!remaining.length) { await send('closeWindow'); return }
       await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
     }
-    setTabs(remaining)
+    assignTabs(remaining)
+    await send('releasePage', { id })
   }
   async function toggleTodo() {
     if (!page) return
@@ -460,8 +474,9 @@ function App() {
         const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
         const all = await refresh()
         const next = remaining.at(-1) ?? all.find(el => !el.trashed && !el.id.startsWith('feedback/'))?.id
-        setTabs(remaining)
-        if (next) await open(next, { newTab: true }); else await create()
+        state.current.id = ''
+        assignTabs(remaining)
+        if (!next || !await open(next, { newTab: true })) await create()
         break
       }
       case 'import': { const ids = await send('import'); await refresh(); if (ids.length) await open(ids[0], { newTab: true }); break }
@@ -525,22 +540,55 @@ function App() {
 
   app.current = { edit, inspect, editorKey, addImage, send, open }
   const callbacks = useRef({})
-  callbacks.current = { doRun, open }
+  callbacks.current = { doRun, open, refresh }
   useEffect(() => {
     if (!editor) return
     send('bootstrap').then(async data => {
       setVersion(data.version); setPages(data.pages)
-      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
+      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/') && !data.openElsewhere.includes(page.id))
       const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? available.sort(byRecent)[0]?.id
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
     const reload = e => { if (e.detail === state.current.id) callbacks.current.open(e.detail, { reload: true }).catch(() => {}) }
+    const focusPage = e => {
+      if (e.detail !== state.current.id) callbacks.current.open(e.detail, { newTab: true }).catch(() => {})
+    }
+    const renamePage = e => {
+      const { id, next } = e.detail
+      const session = state.current
+      const replace = item => item === id ? next : item
+      if (session.id === id) { session.id = next; setActive(next); setTitle(names(next).at(-1)) }
+      session.trail = session.trail.map(replace)
+      assignTabs((session.tabs ?? []).map(replace))
+      callbacks.current.refresh().catch(() => {})
+    }
+    const removePage = async e => {
+      const session = state.current
+      const remaining = (session.tabs ?? []).filter(id => id !== e.detail)
+      assignTabs(remaining)
+      if (session.id === e.detail) {
+        session.id = ''
+        if (remaining.length) await callbacks.current.open(remaining.at(-1), { newTab: true }).catch(() => {})
+        else await send('closeWindow').catch(() => {})
+      }
+      await callbacks.current.refresh().catch(() => {})
+    }
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
     window.addEventListener('ernest-reload', reload)
+    window.addEventListener('ernest-focus-page', focusPage)
+    window.addEventListener('ernest-rename-page', renamePage)
+    window.addEventListener('ernest-remove-page', removePage)
     editor.on('canvasUpdate', canvas)
-    return () => { window.removeEventListener('ernest-command', command); window.removeEventListener('ernest-reload', reload); editor.off('canvasUpdate', canvas) }
+    return () => {
+      window.removeEventListener('ernest-command', command)
+      window.removeEventListener('ernest-reload', reload)
+      window.removeEventListener('ernest-focus-page', focusPage)
+      window.removeEventListener('ernest-rename-page', renamePage)
+      window.removeEventListener('ernest-remove-page', removePage)
+      editor.off('canvasUpdate', canvas)
+    }
   }, [editor])
 
   useEffect(() => {
@@ -625,7 +673,7 @@ function App() {
     if (!from || from === to || !tabs.includes(from)) return
     const list = tabs.filter(item => item !== from)
     list.splice(tabs.indexOf(to), 0, from)
-    setTabs(list)
+    assignTabs(list)
   }
   function noteKey(event, commit) {
     if (event.key === 'Enter' && (event.metaKey || (!event.shiftKey && overlay !== 'comment'))) {

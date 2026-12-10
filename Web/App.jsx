@@ -996,7 +996,7 @@ function App() {
         <div className="topbar-status">
           {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
           {update.state === 'available' && (delayed || typing) && <Button className="icon-button update-badge" label="Update ready"
-            onClick={() => { dismissUpdate(undefined); setTyping(false) }}><UpdateLogo size={15} /><span /></Button>}
+            onClick={() => { setInstalledNotice(null); dismissUpdate(undefined); setTyping(false) }}><UpdateLogo size={15} /><span /></Button>}
           <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
         </div>
       </>}

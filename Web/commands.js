@@ -39,3 +39,8 @@ export const commands = [
   ['Move page to Trash', 'Recover it from the macOS Trash', 'trash', 'trash', '', ['delete page']],
 ]
 export const vectors = entries => entries.map(([title, description, , , , alternatives]) => [title, description, ...alternatives].filter(Boolean))
+
+export function searchCommand(overlay, hasSelectedText) {
+  if (overlay === 'search') return 'close'
+  return hasSelectedText ? 'link' : 'open'
+}

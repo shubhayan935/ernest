@@ -1,5 +1,4 @@
 import { Node } from '@tiptap/core'
-import DragHandle from '@tiptap/extension-drag-handle'
 import Image from '@tiptap/extension-image'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
@@ -50,13 +49,6 @@ export const extensions = [
   ...markdownExtensions,
   ...annotationExtensions,
   Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
-  DragHandle.configure({ render() {
-    const grip = document.createElement('div')
-    grip.className = 'block-grip'
-    grip.textContent = '⠿'
-    grip.setAttribute('aria-label', 'Drag block')
-    return grip
-  } }),
 ]
 
 export function loadSnapshot(editor, value) {

@@ -72,7 +72,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .pinned{margin-left:auto;flex:none;color:var(--text2);font-size:10px}
 .pinned:empty{width:6px;height:6px;background:var(--status-green);border-radius:50%}
 .scroll{position:relative;overflow:auto;flex:1;min-width:0;min-height:0}
-.page-area{max-width:calc(var(--writing-width) + 128px);margin:0 auto;padding:14px clamp(24px,7vw,64px) 105px}
+@media screen{.scroll{container-type:size}.scroll::after{content:"";display:block;height:50cqh}}
+.page-area{max-width:calc(var(--writing-width) + 128px);margin:0 auto;padding:14px clamp(24px,7vw,64px) 0}
 .with-comments .page-area{max-width:calc(var(--writing-width) + 376px);display:grid;grid-template-columns:minmax(0,1fr) minmax(174px,218px);gap:27px}
 article{min-width:0}
 .breadcrumbs{display:flex;flex-wrap:wrap;align-items:center;margin-bottom:14px;color:var(--text2);font-size:14px}
@@ -226,7 +227,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .modal-options label,.shortcut-list>div{display:flex;justify-content:space-between;align-items:center;padding:6px}
 .colors{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.colors button{border-radius:4px;padding:7px}
 .comments-pane{--comments-inset:106px;min-width:0;padding-top:var(--comments-inset)}.comments-heading{font-size:12px;color:var(--text2);margin-bottom:10px}
-.app:has(.update-pop[data-hidden=false]) .with-comments .page-area{min-height:100%;padding-bottom:0}
+.app:has(.update-pop[data-hidden=false]) .with-comments .page-area{min-height:100%}
 .app:has(.update-pop[data-hidden=false]) .comments-pane{--comments-top:calc(var(--update-toast-height,0px) + var(--update-anchor-gap) + 12px);position:sticky;top:var(--comments-top);align-self:start;max-height:calc(100dvh - var(--topbar-height) - var(--comments-top) - 38px);overflow:auto;overscroll-behavior:contain;padding:8px;margin:var(--comments-inset) -8px 0}
 .comment-card{border-radius:8px;box-shadow:var(--shadow);padding:11px;font-size:13px;margin:0 0 12px;overflow-wrap:anywhere}
 .comment-who{display:flex;align-items:center;gap:6px;margin-bottom:4px}.comment-who small{color:var(--text2);font-size:10px}.comment-who .icon-button{margin-left:auto;width:22px;height:22px}

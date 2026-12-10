@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
 import { markdownExtensions } from './markdown.js'
 import { blockDropIndex, reorderBlock } from './blockDrag.js'
 
@@ -32,5 +33,18 @@ test('dropping moves a full top-level block and preserves its marks and nested c
   const up = reorderBlock(editor.state, 1, 0)
   assert.deepEqual(up.doc.content.content, [initial.child(2), initial.child(1), initial.child(0)])
   assert.equal(up.selection.$from.index(0), 0)
+  editor.destroy()
+})
+
+test('dropping a divider selects the divider instead of the following block', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: markdownExtensions,
+    content: { type: 'doc', content: [{ type: 'horizontalRule' }, { type: 'paragraph' }, { type: 'paragraph' }] },
+  })
+  const { doc, selection } = reorderBlock(editor.state, 0, 1)
+  assert.ok(selection instanceof NodeSelection)
+  assert.equal(selection.node.type.name, 'horizontalRule')
+  assert.equal(doc.child(selection.$from.index(0)), doc.child(1))
   editor.destroy()
 })

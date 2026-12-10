@@ -1,4 +1,4 @@
-import { Selection } from '@tiptap/pm/state'
+import { NodeSelection, Selection } from '@tiptap/pm/state'
 import { animatePositions, capturePositions } from './motion.js'
 
 export function blockElements(view) {
@@ -29,7 +29,10 @@ export function reorderBlock(state, source, destination) {
   const tr = state.tr.delete(start, start + block.nodeSize)
   const target = tr.mapping.map(insert)
   tr.insert(target, block)
-  return tr.setSelection(Selection.near(tr.doc.resolve(target + 1))).setMeta('uiEvent', 'drop')
+  const selection = block.isAtom && NodeSelection.isSelectable(block)
+    ? NodeSelection.create(tr.doc, target)
+    : Selection.near(tr.doc.resolve(target + 1))
+  return tr.setSelection(selection).setMeta('uiEvent', 'drop')
 }
 
 export function installBlockDrag(editor, host, onStart) {

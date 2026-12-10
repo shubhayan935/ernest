@@ -32,3 +32,19 @@ test('table headers and cells only accept one inline paragraph', () => {
   }
   editor.destroy()
 })
+
+test('a table keeps consecutive spaces in plain text and inline code', () => {
+  const editor = new Editor({ element: null, extensions: markdownExtensions, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
+  const markdown = '| Text and code |\n| --- |\n| a  b `x  y` |'
+  editor.commands.setContent(markdown, { contentType: 'markdown' })
+  const original = editor.state.doc.toJSON()
+  assert.deepEqual(original.content[0].content[1].content[0].content[0].content, [
+    { type: 'text', text: 'a  b ' },
+    { type: 'text', marks: [{ type: 'code' }], text: 'x  y' },
+  ])
+  const saved = editor.getMarkdown()
+  assert.ok(saved.includes('| a  b `x  y` |'))
+  editor.commands.setContent(saved, { contentType: 'markdown' })
+  assert.deepEqual(editor.state.doc.toJSON(), original)
+  editor.destroy()
+})

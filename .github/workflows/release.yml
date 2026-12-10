@@ -21,10 +21,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: ./scripts/package.sh
+      - run: ERNEST_BUILD_NUMBER=$((RELEASE_RUN_NUMBER + 1)) ./scripts/package.sh
+        env:
+          RELEASE_RUN_NUMBER: ${{ github.run_number }}
       - env:
           GH_TOKEN: ${{ github.token }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' scripts/Info.plist)"
-          gh release create "v${version}+${MERGE_SHA:0:7}" dist/Ernest.dmg --target "$MERGE_SHA" --title "Ernest $version" --notes-file CHANGELOG.md
+          build="$(jq -r .build dist/Ernest-update.json)"
+          gh release create "v${version}+${MERGE_SHA:0:7}" dist/Ernest.dmg "dist/Ernest-update.zip#Build $build" dist/Ernest-update.json --latest --target "$MERGE_SHA" --title "Ernest $version" --notes-file CHANGELOG.md

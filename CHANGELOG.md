@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.
+- Warm Ink brings charcoal accents to light mode and off-white accents to dark mode across the app.
+
 - Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
 - Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.
 - Drag pages into TODO, reorder editor blocks with their handles, and see tabs slide into place as you reorder them.

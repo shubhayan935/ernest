@@ -296,6 +296,7 @@ function App() {
     const session = state.current
     session.loading = true
     setCommentRange(null)
+    setSlash(null)
     session.comments = value.comments ?? []
     loadSnapshot(editor, value)
     setComments(session.comments)
@@ -360,7 +361,7 @@ function App() {
     session.past = restoreHistory ? doc.undo ?? [] : []
     session.future = restoreHistory ? doc.redo ?? [] : []
     session.editAt = 0
-    setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null)
+    setActive(id); setTitle(names(id).at(-1)); setError(''); setSelection(null); selectComment(null)
     setOverlay(current => current === 'comment' ? '' : current)
     apply(value)
     if (!editor.isEditable) editor.setEditable(true, false)

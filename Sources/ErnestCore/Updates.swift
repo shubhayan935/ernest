@@ -41,6 +41,8 @@ public struct GitHubUpdateFeed: UpdateFeed {
         struct Asset: Decodable { let name: String; let id: Int }
         let name: String?
         let body: String?
+        let draft: Bool
+        let prerelease: Bool
         let assets: [Asset]
     }
 
@@ -77,15 +79,20 @@ public struct GitHubUpdateFeed: UpdateFeed {
     }
 
     public func latest(after build: Int) async throws -> AppUpdate? {
-        let data = try await read(request(endpoint.appendingPathComponent("latest")))
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        guard let manifestAsset = release.assets.first(where: { $0.name == "Ernest-update.json" }) else { return nil }
-        guard let archive = release.assets.first(where: { $0.name == "Ernest-update.zip" }) else { throw UpdateError.invalidRelease }
-        let manifest = try JSONDecoder().decode(Manifest.self, from: await read(assetRequest(assetURL(manifestAsset.id))))
-        guard manifest.isValid else { throw UpdateError.invalidRelease }
-        guard manifest.build > build else { return nil }
-        return AppUpdate(build: manifest.build, sha256: manifest.sha256, title: release.name ?? "Ernest",
-                         notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id))
+        let listing = endpoint.appending(queryItems: [URLQueryItem(name: "per_page", value: "10")])
+        let data = try await read(request(listing))
+        let releases = try JSONDecoder().decode([Release].self, from: data)
+        var newest: AppUpdate?
+        for release in releases where !release.draft && !release.prerelease {
+            guard let manifestAsset = release.assets.first(where: { $0.name == "Ernest-update.json" }),
+                  let archive = release.assets.first(where: { $0.name == "Ernest-update.zip" }) else { continue }
+            let manifest = try JSONDecoder().decode(Manifest.self, from: await read(assetRequest(assetURL(manifestAsset.id))))
+            guard manifest.isValid else { throw UpdateError.invalidRelease }
+            guard manifest.build > (newest?.build ?? build) else { continue }
+            newest = AppUpdate(build: manifest.build, sha256: manifest.sha256, title: release.name ?? "Ernest",
+                               notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id))
+        }
+        return newest
     }
 
     public func download(_ update: AppUpdate) async throws -> URL {

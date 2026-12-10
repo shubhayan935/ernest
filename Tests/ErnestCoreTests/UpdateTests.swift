@@ -31,6 +31,13 @@ import Testing
     #expect(!GitHubUpdateFeed.Manifest(build: 8, sha256: String(repeating: "z", count: 64)).isValid)
 }
 
+@Test func highestStableBuildWinsWhenGitHubListsReleasesOutOfOrder() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ReleaseFixture.self]
+    let feed = GitHubUpdateFeed(token: "fixture", session: URLSession(configuration: configuration))
+    #expect(try await feed.latest(after: 5)?.build == 8)
+}
+
 private final class ReleaseFixture: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -41,15 +48,28 @@ private final class ReleaseFixture: URLProtocol {
         let body: String
         switch (url.lastPathComponent, request.value(forHTTPHeaderField: "Authorization"),
                 request.value(forHTTPHeaderField: "Accept")) {
-        case ("latest", "Bearer fixture", "application/vnd.github+json"):
+        case ("releases", "Bearer fixture", "application/vnd.github+json"):
             status = 200
-            body = ##"{"name":"Ernest 0.1.0","body":"# Changelog\n\n## Unreleased\n\n- New thing\n- Feedback: Better navigation\n\n## 0.1.0\n\n- Old thing","assets":[{"id":11,"name":"Ernest-update.json"},{"id":12,"name":"Ernest-update.zip"}]}"##
+            body = ##"""
+            [
+              {"draft":false,"prerelease":false,"assets":[{"id":21,"name":"Ernest-update.json"},{"id":22,"name":"Ernest-update.zip"}]},
+              {"draft":true,"prerelease":false,"assets":[{"id":31,"name":"Ernest-update.json"},{"id":32,"name":"Ernest-update.zip"}]},
+              {"draft":false,"prerelease":true,"assets":[{"id":41,"name":"Ernest-update.json"},{"id":42,"name":"Ernest-update.zip"}]},
+              {"draft":false,"prerelease":false,"name":"Ernest 0.1.0","body":"# Changelog\n\n## Unreleased\n\n- New thing\n- Feedback: Better navigation\n\n## 0.1.0\n\n- Old thing","assets":[{"id":11,"name":"Ernest-update.json"},{"id":12,"name":"Ernest-update.zip"}]}
+            ]
+            """##
         case ("11", "Bearer fixture", "application/octet-stream"):
             status = 200
             body = #"{"build":8,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#
         case ("12", "Bearer fixture", "application/octet-stream"):
             status = 200
             body = "abc"
+        case ("21", "Bearer fixture", "application/octet-stream"):
+            status = 200
+            body = #"{"build":6,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#
+        case ("31", "Bearer fixture", "application/octet-stream"), ("41", "Bearer fixture", "application/octet-stream"):
+            status = 200
+            body = #"{"build":9,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#
         default:
             status = 404
             body = "{}"

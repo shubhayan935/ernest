@@ -73,6 +73,9 @@ function App() {
   const [notice, setNotice] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
   const [menu, setMenu] = useState(null)
+  const composingComment = overlay === 'comment'
+  const hasCommentPane = composingComment || comments.length > 0
+  const commentPaneOpen = composingComment || (!focus && showComments && hasCommentPane)
   const state = useRef({ id: '', past: [], future: [], comments: [], loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1, discardedHistory: new Map() })
   const app = useRef({})
   const titleInput = useRef(null)
@@ -655,7 +658,7 @@ function App() {
       case 'redo': history(true); break
       case 'comment': draftComment(); break
       case 'comments':
-        setShowComments(!showComments)
+        setShowComments(shown => !shown)
         if (overlay === 'comment') setOverlay('')
         break
       case 'nextComment': case 'previousComment': {
@@ -838,9 +841,18 @@ function App() {
     document.querySelector('.palette-row.selected, .slash-row.selected')?.scrollIntoView({ block: 'nearest' })
   }, [chosen, slashChosen])
   useEffect(() => {
-    if (overlay === 'comment') document.querySelector('.comment-draft')?.scrollIntoView({ block: 'nearest' })
-    else if (showComments && selectedComment) document.getElementById('comment-' + selectedComment)?.scrollIntoView({ block: 'nearest' })
-  }, [overlay, selectedComment, showComments])
+    if (!commentPaneOpen) return
+    const target = composingComment ? scroller.current?.querySelector('.comment-draft')
+      : selectedComment && document.getElementById('comment-' + selectedComment)
+    if (!target) return
+    const slot = target.closest('.comments-slot')
+    const layout = slot?.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows')
+    let cancelled = false
+    const reveal = () => { if (!cancelled) target.scrollIntoView({ block: 'nearest' }) }
+    if (layout) layout.finished.then(reveal, reveal)
+    else reveal()
+    return () => { cancelled = true }
+  }, [active, commentPaneOpen, composingComment, selectedComment])
 
   function resultAction(result, newTab = false) {
     if (!result) return
@@ -965,9 +977,7 @@ function App() {
 
   const openSidebar = !focus && (sidebar || peek)
   const breadcrumb = pageBreadcrumbs(active, title)
-  const composingComment = overlay === 'comment'
   const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
-  const commentPane = composingComment || (!focus && showComments && comments.length > 0)
   const hint = splitSearch(query).hint
   const updateKey = update.state === 'available' ? update.build : update.state
   const delayed = dismissedUpdate === updateKey
@@ -1046,11 +1056,11 @@ function App() {
         </aside>
       </div>
       <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
-      <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
+      <main ref={scroller} className="scroll" onScroll={() => {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
       }}>
-        <div className="page-area">
+        <div className="page-area" data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
           <article>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <span className="breadcrumb-item" key={item.id}>
@@ -1067,16 +1077,20 @@ function App() {
             />
             <EditorContent editor={editor} className="writing" ref={writing} />
           </article>
-          {commentPane && <aside className="comments-pane" aria-label="Comments">
-            <div className="comments-heading">Comments</div>
-            {comments.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
-            {composingComment && <div className="comment-card comment-draft">
-              <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
-              <CommentInput autoFocus label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
-              {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
-              <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
-            </div>}
-          </aside>}
+          {hasCommentPane && <div className="comments-slot" inert={!commentPaneOpen}>
+            <div className="comments-clip">
+              <aside className="comments-pane" aria-label="Comments">
+                <div className="comments-heading">Comments</div>
+                {comments.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+                {composingComment && <div className="comment-card comment-draft">
+                  <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
+                  <CommentInput autoFocus label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
+                  {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
+                  <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+                </div>}
+              </aside>
+            </div>
+          </div>}
         </div>
       </main>
       {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}

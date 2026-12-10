@@ -12,6 +12,15 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function reorderTabs(tabs, from, target, pastMiddle) {
+  const start = tabs.indexOf(from), end = tabs.indexOf(target)
+  if (start < 0 || end < 0 || start === end || pastMiddle !== (start < end)) return tabs
+  const next = [...tabs]
+  next.splice(start, 1)
+  next.splice(end, 0, from)
+  return next
+}
+
 export function deleteCanvasSelection(nodes, edges) {
   const selected = new Set(nodes.filter(node => node.selected).map(node => node.id))
   return {

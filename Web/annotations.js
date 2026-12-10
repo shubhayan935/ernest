@@ -22,6 +22,10 @@ const ErnestTextStyle = TextStyle.extend({ renderMarkdown: (node, h) => h.render
 
 export const annotationExtensions = [ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color, Comment]
 
+export function canAnchorComment(editor, range) {
+  return !!range && editor.can().chain().setTextSelection(range).setMark('comment').run()
+}
+
 export function loadAnnotatedMarkdown(editor, { text, marks = [] }) {
   editor.commands.setContent(text || '', { contentType: 'markdown', emitUpdate: false })
   const tr = editor.state.tr

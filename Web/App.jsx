@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
+import { canAnchorComment } from './annotations'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
@@ -382,7 +383,7 @@ function App() {
   }
   function saveComment() {
     const range = commentRange
-    if (!range || !note.trim()) return
+    if (!note.trim() || !canAnchorComment(editor, range)) return
     const id = crypto.randomUUID()
     state.current.comments = [...comments, { id, text: note.trim(), author: 'me', created: new Date().toISOString(), replies: [], resolved: false }]
     editor.chain().setTextSelection(range).setMark('comment', { thread: id }).run()
@@ -806,6 +807,7 @@ function App() {
   const path = active ? names(active) : []
   const breadcrumb = path.map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
   const composingComment = overlay === 'comment'
+  const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
   const commentPane = composingComment || (!focus && showComments && comments.length > 0)
   const hint = splitSearch(query).hint
 
@@ -868,8 +870,8 @@ function App() {
             {composingComment && <div className="comment-card comment-draft">
               <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
               <textarea autoFocus aria-label="Comment" placeholder="Leave a comment…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, saveComment)} />
-              {!commentRange && <div role="status">Select text and choose Comment again to attach this draft.</div>}
-              <div className="panel-foot"><button className="comment-post" disabled={!commentRange || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+              {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
+              <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
             </div>}
           </aside>}
         </div>

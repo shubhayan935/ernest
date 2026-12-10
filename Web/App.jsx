@@ -8,13 +8,14 @@ import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey } from './noteKeys'
+import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import './style.css'
 
 function Button({ icon, label, onClick, children, ...props }) {
-  return <button className="icon-button" type="button" title={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
+  return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
@@ -77,6 +78,10 @@ function App() {
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
+  const appRoot = useRef(null)
+  const tooltip = useRef(null)
+
+  useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
 
   function tabElements() {
     return Array.from(tabStrip.current?.children ?? [], slot => [slot.dataset.page, slot.firstElementChild])
@@ -856,7 +861,7 @@ function App() {
       const children = items.some(other => parentOf(other.id) === item.id)
       return <React.Fragment key={item.id}>
         <div className={'tree-row' + (item.id === active ? ' current' : '')} data-page-id={item.id} style={{ '--tree-depth': depth }}>
-          <button className="tree-page" title={menu ? undefined : item.title} aria-current={item.id === active ? 'page' : undefined} draggable
+          <button className="tree-page" data-tooltip={item.title} aria-current={item.id === active ? 'page' : undefined} draggable
             onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(pageDragType, item.id) }}
             onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
           {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
@@ -875,7 +880,8 @@ function App() {
   const commentPane = composingComment || (!focus && showComments && comments.length > 0)
   const hint = splitSearch(query).hint
 
-  return <div className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+  return <div ref={appRoot} className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} data-context-menu-open={menu ? '' : undefined}
+    onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
     {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
     <header className="topbar" onDoubleClick={event => {
       if (!event.target.closest('button, .tab-slot, .sync')) send('titlebarDoubleClick').catch(() => {})
@@ -898,14 +904,14 @@ function App() {
                   tabDrag.current = { id, original: tabs, order: tabs }
                   setDraggedTab(id)
                 }} onDragEnd={() => endTabDrag()}>
-                <button className="tab-name" title={menu ? undefined : tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
-                <Button icon="close" label="Close" title={menu ? undefined : 'Close'} onClick={() => closeTab(id).catch(() => {})} />
+                <button className="tab-name" data-tooltip={tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
+                <Button icon="close" label="Close" onClick={() => closeTab(id).catch(() => {})} />
               </div>
             </div>
           })}
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
-        <span className="sync" aria-label="Offline" title="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+        <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
         {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
       </>}
     </header>
@@ -919,7 +925,7 @@ function App() {
             <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
             {visible.filter(item => item.todo).map(item => <button key={item.id} data-page-id={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
               try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-            }} title={menu ? undefined : pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
+            }} data-tooltip={pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
             {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
           </section>
           <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
@@ -936,7 +942,7 @@ function App() {
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
                 {i > 0 && <span aria-hidden="true">{' / '}</span>}
-                <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
+                <button data-tooltip={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
               </React.Fragment>)}
             </nav>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
@@ -972,6 +978,7 @@ function App() {
     {notice && <div className="notice" role="status">{notice}</div>}
     {error && <div className="error" role="alert">{error}<Button icon="close" label="Dismiss" onClick={() => setError('')} /></div>}
 
+    <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
     {menu && <ContextMenu menu={menu} dismiss={() => setMenu(null)} />}
     {selection && !overlay && !slash && !menu && <div className="selection-toolbar" style={{ left: selection.x, top: selection.y }} onMouseDown={e => e.preventDefault()}>
       <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
@@ -1037,7 +1044,7 @@ function App() {
         {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/')).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
           {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
-        {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} title={label} key={label}
+        {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} aria-label={label} data-tooltip={label} key={label}
           onClick={() => {
             const chain = editor.chain().focus()
             if (overlay === 'textColor') chain.setColor('var(--ink-' + i + ')').run()

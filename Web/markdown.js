@@ -1,6 +1,7 @@
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
+import { tooltipTitle } from './tooltips.js'
 
 const MarkdownTable = Table.extend({
   renderMarkdown(node, h) {
@@ -17,8 +18,15 @@ const MarkdownTable = Table.extend({
   },
 })
 
+const ErnestStarterKit = StarterKit.extend({
+  addExtensions() {
+    return this.parent().map(extension =>
+      extension.name === 'link' ? extension.extend({ addAttributes: tooltipTitle }) : extension)
+  },
+})
+
 export const markdownExtensions = [
-  StarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
+  ErnestStarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
   Markdown.configure({ markedOptions: { gfm: true } }),
   MarkdownTable.configure({ renderWrapper: true }), TableRow,
   TableCell.extend({ content: 'paragraph' }), TableHeader.extend({ content: 'paragraph' }),

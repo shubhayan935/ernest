@@ -17,6 +17,46 @@ import './style.css'
 function Button({ icon, label, onClick, children, ...props }) {
   return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
+
+function UpdateToast() {
+  const [status, setStatus] = useState({ state: 'idle' })
+  const [dismissed, dismiss] = useState()
+  const key = status.build ?? status.state
+  useEffect(() => {
+    const receive = e => {
+      if (e.detail.manual) dismiss(undefined)
+      setStatus(e.detail)
+    }
+    window.addEventListener('ernest-update', receive)
+    native('updateStatus').then(setStatus).catch(() => {})
+    return () => window.removeEventListener('ernest-update', receive)
+  }, [])
+  if (status.state === 'idle' || key === dismissed) return null
+  const titles = {
+    setup: 'Set up updates', available: `${status.title} is available`, installing: 'Installing update…',
+    checking: 'Checking for updates…', current: 'Ernest is up to date', error: 'Couldn’t check for updates',
+  }
+  const busy = ['installing', 'checking'].includes(status.state)
+  return <section className="update-pop panel" aria-label="Ernest updates">
+    <div className="panel-title">
+      <span role="status">{titles[status.state]}</span>
+      {!busy && <Button icon="close" label="Dismiss update notice" onClick={() => dismiss(key)} />}
+    </div>
+    {status.notes?.length > 0 && <ul className="update-notes">{status.notes.map((note, index) => <li key={index}>
+      {/^feedback:/i.test(note) ? <><strong>From your feedback:</strong>{note.slice(9)}</> : note}
+    </li>)}</ul>}
+    {status.state === 'setup' && <p>Connect GitHub to download updates from Ernest’s private repository.</p>}
+    {status.state === 'installing' && <p>Ernest will save your edits and restart when the update is ready.</p>}
+    {status.message && <p role="alert">{status.message}</p>}
+    {status.state === 'setup' && <div className="panel-foot">
+      <button className="filled" onClick={() => native('configureUpdates').catch(() => {})}>Connect GitHub</button>
+    </div>}
+    {status.state === 'available' && <div className="panel-foot">
+      <button className="filled" onClick={() => native('installUpdate').catch(() => {})}>Update</button>
+    </div>}
+  </section>
+}
+
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
@@ -978,6 +1018,7 @@ function App() {
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
+    <UpdateToast />
     {error && <div className="error" role="alert">{error}<Button icon="close" label="Dismiss" onClick={() => setError('')} /></div>}
 
     <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
@@ -1042,7 +1083,9 @@ function App() {
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
         {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
-          <button onClick={() => doRun('reveal')}>Open local library in Finder</button><span>Ernest {version} · Local only</span></div>}
+          <button onClick={() => doRun('reveal')}>Open local library in Finder</button>
+          <button onClick={() => { setOverlay(''); send('checkForUpdates').catch(() => {}) }}>Check for Updates…</button>
+          <span>Ernest {version} · Local only</span></div>}
         {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/')).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
           {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}

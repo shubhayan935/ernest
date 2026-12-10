@@ -16,6 +16,8 @@ To regenerate the app icon, run `swift scripts/draw-app-icon.swift dist/AppIcon.
 
 Use **⌘K** for pages and commands, **/** for blocks, and **⌘\\** for the sidebar. Comments, color marks, history, and canvases live beside the Markdown in hidden JSON files. Feedback notes are plain files in `~/ernest/feedback`.
 
-The first build works without an account. Supabase sync, conflict merges between Macs, and push-driven installation are not connected yet. Until then, install updates manually from GitHub Releases. Release notes are tracked in [CHANGELOG.md](CHANGELOG.md).
+After installing the first updater-enabled release from GitHub, use **Ernest → Check for Updates…** or wait for Ernest to check automatically at launch and once an hour. Ernest can use an existing GitHub CLI login. Otherwise, connect a fine-grained GitHub personal access token for `shubhayan935/ernest` with **Contents: Read-only**; it’s stored in your Mac’s Keychain. When an update is available, click **Update** to install and restart.
+
+Writing works without an account. Supabase sync, conflict merges between Macs, and push notifications for releases are not connected yet. Release notes are tracked in [CHANGELOG.md](CHANGELOG.md). Prefix any changelog bullet tied to feedback with `Feedback:` to highlight it in the update notice.
 
 Ernest includes [Sentient](https://www.fontshare.com/fonts/sentient) by Indian Type Foundry under the [Fontshare license](Web/assets/FFL.txt), and [Rune Icons](https://runeicons.com/) under Apache 2.0.

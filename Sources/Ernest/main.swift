@@ -16,11 +16,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private var index: SearchIndex!
     private var window: NSWindow?
     private var quitAttempt: UUID?
+    private var restartingForUpdate = false
     private var statusItem: NSStatusItem?
     private var todoPage: String?
     private var hints: [String: Hint] = [:]
     private var indexedAt: [String: Date] = [:]
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    private var updater = Updater()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bundle = Bundle.main
@@ -45,6 +47,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         installMenus()
         showWindow()
+        updater.changed = { [weak self] status in
+            guard let self, let web = window?.contentView as? WKWebView else { return }
+            send("updateStatus", status, to: web)
+        }
+        updater.readyToInstall = { [weak self] in self?.restartForUpdate() }
+        updater.startChecking()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -58,33 +66,54 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if restartingForUpdate { return quitAttempt == nil ? .terminateNow : .terminateCancel }
         guard let web = window?.contentView as? WKWebView else { return .terminateNow }
         if quitAttempt != nil { return .terminateLater }
-        let attempt = UUID()
-        quitAttempt = attempt
-        Task { @MainActor in
-            let result = try? await web.callAsyncJavaScript("return await (window.ernest?.flushForQuit?.() ?? true)",
-                                                           arguments: [:], in: nil, contentWorld: .page)
-            finishQuit(attempt, saved: result as? Bool == true, application: sender)
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
-            finishQuit(attempt, saved: false, application: sender)
+        flushForQuit(web) { saved in
+            if !saved {
+                self.showWindow()
+                let alert = NSAlert()
+                alert.messageText = "Ernest didn't quit"
+                alert.informativeText = "Your latest edits could not be saved yet. Keep Ernest open and try quitting again."
+                if let window = self.window { alert.beginSheetModal(for: window) }
+            }
+            sender.reply(toApplicationShouldTerminate: saved)
         }
         return .terminateLater
     }
 
-    private func finishQuit(_ attempt: UUID, saved: Bool, application: NSApplication) {
-        guard quitAttempt == attempt else { return }
-        quitAttempt = nil
-        if !saved {
-            showWindow()
-            let alert = NSAlert()
-            alert.messageText = "Ernest didn't quit"
-            alert.informativeText = "Your latest edits could not be saved yet. Keep Ernest open and try quitting again."
-            if let window { alert.beginSheetModal(for: window) }
+    private func restartForUpdate() {
+        guard quitAttempt == nil, let web = window?.contentView as? WKWebView else {
+            _ = updater.finishInstallation(saved: false)
+            return
         }
-        application.reply(toApplicationShouldTerminate: saved)
+        restartingForUpdate = true
+        flushForQuit(web) { saved in
+            if self.updater.finishInstallation(saved: saved) {
+                NSApp.terminate(nil)
+            } else {
+                self.restartingForUpdate = false
+            }
+        }
+    }
+
+    private func flushForQuit(_ web: WKWebView, finish: @escaping @MainActor (Bool) -> Void) {
+        let attempt = UUID()
+        quitAttempt = attempt
+        func complete(_ saved: Bool) {
+            guard quitAttempt == attempt else { return }
+            quitAttempt = nil
+            finish(saved)
+        }
+        Task { @MainActor in
+            let result = try? await web.callAsyncJavaScript("return await (window.ernest?.flushForQuit?.() ?? true)",
+                                                           arguments: [:], in: nil, contentWorld: .page)
+            complete(result as? Bool == true)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            complete(false)
+        }
     }
 
     private func refreshOpenPage() {
@@ -196,6 +225,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let page = params["id"] as? String ?? ""
         let text = params["text"] as? String ?? ""
         switch action {
+        case "updateStatus": return updater.status
+        case "checkForUpdates": checkForUpdates(); return NSNull()
+        case "configureUpdates":
+            if let window { updater.configure(in: window) }
+            return NSNull()
+        case "installUpdate": updater.install(); return NSNull()
         case "bootstrap":
             return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
@@ -332,6 +367,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         send("command", command, to: web)
     }
 
+    @objc private func checkForUpdates() {
+        showWindow()
+        updater.check(manual: true)
+    }
+
     private func installMenus() {
         let menu = NSMenu()
         NSApp.mainMenu = menu
@@ -354,6 +394,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         let app = section("Ernest")
         add([("Settings…", ",", "settings", cmd)], to: app)
+        app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Ernest", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add([("New Page", "n", "newPage", cmd), ("New Sub-page", "n", "newChild", shift),

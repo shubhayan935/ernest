@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Ernest in the app: see what’s new, click **Update**, and Ernest saves your edits and restarts on the new build.
+
 - Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
 - Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.
 - Drag pages into TODO, reorder editor blocks with their handles, and see tabs slide into place as you reorder them.

@@ -30,6 +30,7 @@ function App() {
   const [width, setWidth] = useState(1)
   const [fontSize, setFontSize] = useState(17)
   const [comments, setComments] = useState([])
+  const [commentRange, setCommentRange] = useState(null)
   const [showComments, setShowComments] = useState(true)
   const [selectedComment, selectComment] = useState(null)
   const [version, setVersion] = useState('')
@@ -203,6 +204,7 @@ function App() {
   function apply(value) {
     const session = state.current
     session.loading = true
+    setCommentRange(null)
     session.comments = value.comments ?? []
     loadSnapshot(editor, value)
     setComments(session.comments)
@@ -369,11 +371,12 @@ function App() {
   }
   function draftComment() {
     if (!editor?.isEditable || !(editor.state.selection instanceof TextSelection) || editor.state.selection.empty) return
-    state.current.commentRange = { from: editor.state.selection.from, to: editor.state.selection.to }
-    setNote(''); setSelection(null); setShowComments(true); setOverlay('comment')
+    setCommentRange({ from: editor.state.selection.from, to: editor.state.selection.to })
+    if (overlay !== 'comment') setNote('')
+    setSelection(null); setShowComments(true); setOverlay('comment')
   }
   function saveComment() {
-    const range = state.current.commentRange
+    const range = commentRange
     if (!range || !note.trim()) return
     const id = crypto.randomUUID()
     state.current.comments = [...comments, { id, text: note.trim(), author: 'me', created: new Date().toISOString(), replies: [], resolved: false }]
@@ -860,7 +863,8 @@ function App() {
             {composingComment && <div className="comment-card comment-draft">
               <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
               <textarea autoFocus aria-label="Comment" placeholder="Leave a comment…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, saveComment)} />
-              <div className="panel-foot"><button className="comment-post" disabled={!note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+              {!commentRange && <div role="status">Select text and choose Comment again to attach this draft.</div>}
+              <div className="panel-foot"><button className="comment-post" disabled={!commentRange || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
             </div>}
           </aside>}
         </div>

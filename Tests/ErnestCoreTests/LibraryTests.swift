@@ -14,11 +14,11 @@ import Testing
     #expect(try library.read(id)["comments"] as? [[String: String]] == comments)
     #expect((try library.read(id)["marks"] as? [[String: Any]])?.first?["from"] as? Int == 1)
     #expect(try library.read(id)["markdown"] as? String == "Draft continued")
-    #expect(throws: LibraryError.conflict) {
-        try library.save(id, markdown: "Draft continued", previous: "Draft continued", sidecars: [
-            "comments": [], "previousAnnotations": ["comments": []],
-        ])
-    }
+    let reconciled = try library.save(id, markdown: "Draft saved again", previous: "Draft continued", sidecars: [
+        "comments": [], "previousAnnotations": ["comments": []],
+    ])
+    #expect(reconciled?["comments"] as? [[String: String]] == comments)
+    #expect(try library.read(id)["markdown"] as? String == "Draft saved again")
 }
 @testable import ErnestCore
 

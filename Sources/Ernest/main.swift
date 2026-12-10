@@ -150,9 +150,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "pages": return encoded(library.pages())
         case "read": return try library.read(page)
         case "save":
-            try library.save(page, markdown: text, previous: params["previous"] as? String, sidecars: params)
+            let annotations = try library.save(page, markdown: text, previous: params["previous"] as? String, sidecars: params)
             indexedAt[page] = nil
             if page == todoPage { rebuildStatus() }
+            return annotations as Any? ?? NSNull()
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
             let target = try library.rename(page, title: text)

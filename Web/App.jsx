@@ -128,10 +128,10 @@ function App() {
 
   function persist(track = false) {
     const session = state.current
-    if (!editor || session.loading || session.saveFailed || !session.id) return
+    if (!editor || session.loading || !session.id) return
     const value = snapshot(editor, session.comments, editor.storage.canvas.data)
     const old = session.current
-    if (old && JSON.stringify(value) === JSON.stringify(old)) return
+    if (!session.retrySave && old && JSON.stringify(value) === JSON.stringify(old)) return
     if (track && old) {
       const now = Date.now()
       if (!session.editAt || now - session.editAt > 650) session.past = [...session.past.slice(-29), old]
@@ -140,12 +140,27 @@ function App() {
     }
     session.current = value
     const previous = session.previous
-    const text = old?.text === value.text ? previous : value.text
+    const text = !session.retrySave && old?.text === value.text ? previous : value.text
     session.previous = text
     const id = session.id
     const opening = session.opening
-    send('save', { id, text, previous, ...changedAnnotations(old, value), canvases: value.canvases, undo: session.past, redo: session.future })
-      .catch(() => { if (id === session.id && opening === session.opening) session.saveFailed = true })
+    const revision = session.revision = (session.revision ?? 0) + 1
+    session.retrySave = false
+    send('save', { id, text, previous, ...changedAnnotations(old, value), canvases: value.canvases, undo: session.past, redo: session.future, historyVersion: 1 })
+      .then(annotations => {
+        if (!annotations || id !== session.id || opening !== session.opening) return
+        const latest = snapshot(editor, session.comments, editor.storage.canvas.data)
+        session.past = []; session.future = []; session.editAt = 0
+        apply({ ...latest, ...annotations })
+        session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
+        setError('Annotations changed on disk. Your writing was saved; Ernest kept the disk annotations.')
+      })
+      .catch(() => {
+        if (id !== session.id || opening !== session.opening || revision !== session.revision) return
+        session.previous = previous
+        session.current = old
+        session.retrySave = true
+      })
     count()
   }
   function count() {

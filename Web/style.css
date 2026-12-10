@@ -176,4 +176,4 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 @media(max-width:820px){.app{--sidebar-width:183px}.page-area{padding-inline:clamp(20px,5vw,45px)}.page-title{font-size:36px}}
 @container (max-width:680px){.with-comments .page-area{grid-template-columns:minmax(0,1fr);gap:12px}.comments-pane{padding-top:0;max-width:330px}}
 @media(prefers-reduced-motion:reduce){.app{--sidebar-motion:0ms}.tab,.tab .icon-button,.todo-section,.todo-section .side-action{transition:none}.feedback-pop{animation:none}.icon-button:active,.filled:active{transform:none}}
-@media print{.topbar,.sidebar,.word-count,.feedback-flag,.comments-pane,.breadcrumbs{display:none}.app,.scroll{height:auto;overflow:visible}.page-area{padding:0;display:block!important;max-width:none}}
+@media print{.topbar,.sidebar-shell,.word-count,.feedback-flag,.comments-pane,.breadcrumbs{display:none}.app,.scroll{height:auto;overflow:visible}.page-area{padding:0;display:block!important;max-width:none}}

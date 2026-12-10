@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -16,6 +16,15 @@ test('a nested document points to its parent page', () => {
 test('deleting a page affects its own tabs and descendants, not similar names', () => {
   const tabs = ['Draft.md', 'Draft/Part.md', 'Draft/Part/Notes.md', 'Drafts.md', 'Drafts/Part.md']
   assert.deepEqual(tabs.filter(id => isPageOrChild(id, 'Draft.md')), tabs.slice(0, 3))
+})
+
+test('deleting a page keeps the exact visit or falls back to a surviving neighbor', () => {
+  const trail = ['A.md', 'B.md', 'A.md', 'B/Child.md', 'C.md']
+  assert.deepEqual(removePageFromTrail(trail, 0, 'B.md'), { trail: ['A.md', 'A.md', 'C.md'], index: 0 })
+  assert.deepEqual(removePageFromTrail(trail, 2, 'B.md'), { trail: ['A.md', 'A.md', 'C.md'], index: 1 })
+  assert.deepEqual(removePageFromTrail(trail, 2, 'A.md'), { trail: ['B.md', 'B/Child.md', 'C.md'], index: 0 })
+  assert.deepEqual(removePageFromTrail(trail, 0, 'A.md'), { trail: ['B.md', 'B/Child.md', 'C.md'], index: 0 })
+  assert.deepEqual(removePageFromTrail(['A.md'], 0, 'A.md'), { trail: [], index: -1 })
 })
 
 test('context menus open at the click and flip away from window edges', () => {

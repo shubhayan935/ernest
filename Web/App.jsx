@@ -6,7 +6,7 @@ import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
-import { colors, parentOf, snapshot, splitSearch, isPageOrChild, mapCommentRange, menuPosition } from './model'
+import { colors, parentOf, snapshot, splitSearch, isPageOrChild, mapCommentRange, menuPosition, removePageFromTrail } from './model'
 import { Icon } from './icons'
 import './style.css'
 
@@ -346,8 +346,9 @@ function App() {
     await send('trash', { id })
     const remaining = session.tabs.filter(tab => !isPageOrChild(tab, id))
     session.closed = session.closed.filter(tab => !isPageOrChild(tab, id))
-    session.trail = session.trail.filter(tab => !isPageOrChild(tab, id))
-    session.trailIndex = session.trail.lastIndexOf(session.id)
+    const { trail, index } = removePageFromTrail(session.trail, session.trailIndex, id)
+    session.trail = trail
+    session.trailIndex = index
     if (pin && isPageOrChild(pin, id)) setPin('')
     if (isPageOrChild(session.id, id)) {
       session.id = ''
@@ -357,7 +358,7 @@ function App() {
     assignTabs(remaining)
     const all = await refresh()
     if (session.id) return
-    const next = remaining.at(-1) ?? all.find(item => !item.id.startsWith('feedback/'))?.id
+    const next = trail[index] ?? remaining.at(-1) ?? all.find(item => !item.id.startsWith('feedback/'))?.id
     if (next) await open(next, { newTab: true })
     else await create()
   }

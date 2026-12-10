@@ -16,6 +16,12 @@ export function isPageOrChild(id, page) {
   return id === page || id.startsWith(page.slice(0, -3) + '/')
 }
 
+export function removePageFromTrail(trail, index, page) {
+  const retained = trail.filter(id => !isPageOrChild(id, page))
+  const throughCursor = trail.slice(0, index + 1).filter(id => !isPageOrChild(id, page)).length
+  return { trail: retained, index: Math.max(retained.length ? 0 : -1, throughCursor - 1) }
+}
+
 export function mapCommentRange(range, transactions) {
   if (!range) return null
   let { from, to } = range

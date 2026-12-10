@@ -293,6 +293,7 @@ function App() {
     count()
   }
   function history(redo = false) {
+    if (active === whatsNewTab) return
     const session = state.current
     const from = redo ? session.future : session.past
     const to = redo ? session.past : session.future

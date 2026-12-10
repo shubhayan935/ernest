@@ -50,7 +50,7 @@ export function UpdateToast({ status, version, hidden, dismiss, send }) {
       </div>
       {!['checking', 'downloading'].includes(state) && <button className="icon-button update-close" aria-label="Dismiss update notice" onClick={dismiss}><Icon name="close" size={14} /></button>}
     </div>
-    {(ready || installed) && (fixed.length > 0 || also.length > 0) && <div className="update-notes">
+    {(ready || installed) && (fixed.length > 0 || also.length > 0) && <div className="update-notes" role="region" aria-label="Release notes" tabIndex={0}>
       {[
         ['From your feedback', fixed],
         [fixed.length ? 'Also' : 'In this update', also],

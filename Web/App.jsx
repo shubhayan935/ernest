@@ -113,6 +113,7 @@ function App() {
   const state = useRef({ id: '', past: [], future: [], comments: [], loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1, discardedHistory: new Map() })
   const app = useRef({})
   const titleInput = useRef(null)
+  const feedbackInput = useRef(null)
   const imageInput = useRef(null)
   const scroller = useRef(null)
   const tabStrip = useRef(null)
@@ -122,6 +123,9 @@ function App() {
   const tooltip = useRef(null)
 
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
+  useLayoutEffect(() => {
+    if (overlay === 'feedback') feedbackInput.current?.focus({ preventScroll: true })
+  }, [overlay])
 
   function tabElements() {
     return Array.from(tabStrip.current?.children ?? [], slot => [slot.dataset.page, slot.firstElementChild])
@@ -1027,7 +1031,18 @@ function App() {
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
-    <UpdateToast />
+    <div className="corner-panels">
+      <UpdateToast />
+      <div className="feedback-slot" data-open={overlay === 'feedback'} inert={overlay !== 'feedback'}>
+        <div className="feedback-clip">
+          <div className="feedback-pop panel" role="dialog" aria-label="Feedback">
+            <div className="panel-title"><Icon name="flag" /> Feedback <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
+            <textarea ref={feedbackInput} aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
+            <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
+          </div>
+        </div>
+      </div>
+    </div>
     {error && <div className="error" role="alert">{error}<Button icon="close" label="Dismiss" onClick={() => setError('')} /></div>}
 
     <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
@@ -1072,11 +1087,6 @@ function App() {
       </section>
     </div>}
 
-    {overlay === 'feedback' && <div className="feedback-pop panel" role="dialog" aria-label="Feedback">
-      <div className="panel-title"><Icon name="flag" /> Feedback <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
-      <textarea autoFocus aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
-      <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
-    </div>}
     {['find', 'replace'].includes(overlay) && <div className="find-pop panel" role="dialog" aria-label="Find in page">
       <input autoFocus aria-label="Find text" placeholder="Find in page…" value={query} onChange={e => { setQuery(e.target.value); state.current.findAt = -1; findAt(e.target.value) }}
         onKeyDown={e => { if (e.key === 'Enter') findAt(query, e.shiftKey ? -1 : 1) }} />

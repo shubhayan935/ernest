@@ -63,6 +63,10 @@ export function slashMenuPosition(start, caret, width, height, viewportWidth, vi
   }
 }
 
+export function tabCycleTarget(tabs, active, direction) {
+  return tabs[(tabs.indexOf(active) + tabs.length + direction) % tabs.length]
+}
+
 export function reorderTabs(tabs, from, target, pastMiddle) {
   const start = tabs.indexOf(from), end = tabs.indexOf(target)
   if (start < 0 || end < 0 || start === end || pastMiddle !== (start < end)) return tabs

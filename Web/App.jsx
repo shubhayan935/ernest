@@ -4,12 +4,13 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
 import { canAnchorComment } from './annotations'
+import { blockElements, installBlockDrag } from './blockDrag'
 import { extensions, loadSnapshot } from './extensions'
-import { blocks, commands, vectors } from './commands'
+import { blocks, commands, searchCommand, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
-import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch } from './model'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
@@ -25,15 +26,6 @@ function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
 const tabDragType = 'text/x-ernest-tab'
-
-function blockElements(view) {
-  const entries = []
-  view.state.doc.forEach((node, pos) => {
-    const element = view.nodeDOM(pos)
-    if (element instanceof HTMLElement) entries.push([node, element])
-  })
-  return entries
-}
 
 function App() {
   const [pages, setPages] = useState([])
@@ -88,6 +80,7 @@ function App() {
   const feedbackInput = useRef(null)
   const imageInput = useRef(null)
   const scroller = useRef(null)
+  const writing = useRef(null)
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
@@ -182,6 +175,14 @@ function App() {
     onUpdate() { app.current.edit?.() },
     onSelectionUpdate() { app.current.inspect?.() },
   })
+
+  useEffect(() => {
+    if (!editor) return
+    return installBlockDrag(editor, writing.current, () => {
+      setSelection(null)
+      setSlash(null)
+    })
+  }, [editor])
 
   function send(action, params) {
     return native(action, params).catch(err => { setError(err.message); throw err })
@@ -589,7 +590,7 @@ function App() {
       case 'closeWindow': await persist(); await send(action); break
       case 'closeTab': await closeTab(); break
       case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
-      case 'nextTab': case 'previousTab': await open(tabs[(tabs.indexOf(active) + tabs.length + (action === 'nextTab' ? 1 : -1)) % tabs.length], { newTab: true }); break
+      case 'nextTab': case 'previousTab': await open(tabCycleTarget(tabs, active, action === 'nextTab' ? 1 : -1), { newTab: true }); break
       case 'back': case 'forward': {
         const i = session.trailIndex + (action === 'back' ? -1 : 1)
         if (session.trail[i]) { session.trailIndex = i; await open(session.trail[i], { navigate: true }) }
@@ -610,10 +611,13 @@ function App() {
         else if (action === 'fullscreen') await send(action)
         break
       }
-      case 'search':
-        if (!editor.state.selection.empty && editor.isFocused) setLink()
+      case 'search': {
+        const next = searchCommand(overlay, editor.isFocused ? editor : null)
+        if (next === 'close') { setOverlay(''); editor.commands.focus() }
+        else if (next === 'link') setLink()
         else { setQuery(''); setOverlay('search') }
         break
+      }
       case 'find': case 'replace': setQuery(''); setOverlay(action); session.findAt = -1; setFindHits(0); break
       case 'findNext': findAt(query); break
       case 'findPrevious': findAt(query, -1); break
@@ -1061,13 +1065,7 @@ function App() {
               onBlur={() => rename().catch(() => {})}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
             />
-            <EditorContent editor={editor} className="writing" onDragStart={event => {
-              if (!event.target.closest('.block-grip') || !editor.view.dragging) return
-              event.dataTransfer.setData('text/x-ernest-block', 'block')
-              event.dataTransfer.effectAllowed = 'move'
-            }} onDragEnd={event => {
-              if (event.target.closest('.block-grip')) editor.view.dragging = null
-            }} />
+            <EditorContent editor={editor} className="writing" ref={writing} />
           </article>
           {commentPane && <aside className="comments-pane" aria-label="Comments">
             <div className="comments-heading">Comments</div>
@@ -1177,7 +1175,7 @@ function App() {
           <button onClick={() => { setOverlay(''); send('checkForUpdates').catch(() => {}) }}>Check for Updates…</button>
           <span>Ernest {version} · Local only</span></div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
-          {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
+          {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Cycle tabs', '⌘ ⌥ ← / →'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
         {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} aria-label={label} data-tooltip={label} key={label}
           onClick={() => {
             const chain = editor.chain().focus()

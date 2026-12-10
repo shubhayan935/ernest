@@ -1,11 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
   assert.deepEqual(splitSearch('a [half'), { query: 'a [half', hint: '' })
+})
+
+test('tab cycling follows tab order and wraps in both directions', () => {
+  const tabs = ['a', 'b', 'c']
+  assert.equal(tabCycleTarget(tabs, 'b', -1), 'a')
+  assert.equal(tabCycleTarget(tabs, 'b', 1), 'c')
+  assert.equal(tabCycleTarget(tabs, 'a', -1), 'c')
+  assert.equal(tabCycleTarget(tabs, 'c', 1), 'a')
+  assert.equal(tabCycleTarget([], '', 1), undefined)
 })
 
 test('a nested document points to its parent page', () => {

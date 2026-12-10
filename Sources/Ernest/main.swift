@@ -473,6 +473,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let navigate = section("Navigate")
         add([("Back", "[", "back", cmd), ("Forward", "]", "forward", cmd),
              ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift)], to: navigate)
+        for item in navigate.items.suffix(2) {
+            item.isHidden = true
+            item.allowsKeyEquivalentWhenHidden = true
+        }
+        add([("Next Tab", String(UnicodeScalar(NSRightArrowFunctionKey)!), "nextTab", option),
+             ("Previous Tab", String(UnicodeScalar(NSLeftArrowFunctionKey)!), "previousTab", option)], to: navigate)
         for slot in 1...9 {
             add([(slot == 9 ? "Last Tab" : "Tab \(slot)", "\(slot)", "tab\(slot)", cmd)], to: navigate)
         }

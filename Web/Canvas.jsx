@@ -67,7 +67,7 @@ function Diagram({ value, change }) {
       add({ x: x + (side ? (selected.measured?.width ?? 176) + 56 : 0), y: y + (side ? 0 : 126) }, side ? selected : undefined)
     }
   }
-  return <div className={'diagram' + (full ? ' diagram-full' : '')} ref={frame} tabIndex={0} onKeyDown={key}>
+  return <div className={'diagram' + (full ? ' diagram-full' : '')} ref={frame} tabIndex={0} onKeyDownCapture={key}>
     <div className="diagram-top">
       <span><Icon name="canvas" /> Canvas</span>
       <div>

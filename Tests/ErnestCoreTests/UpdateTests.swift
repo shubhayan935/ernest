@@ -9,6 +9,7 @@ import Testing
     let update = try #require(await feed.latest(after: 7))
     #expect(update.build == 8)
     #expect(update.title == "Ernest 0.1.0")
+    #expect(update.publishedAt == "2026-12-10T02:14:00Z")
     #expect(update.archive.path.hasSuffix("/releases/assets/12"))
     #expect(update.notes == ["New thing", "Feedback: Better navigation"])
     let archive = try await feed.download(update)
@@ -68,7 +69,7 @@ private final class ReleaseFixture: URLProtocol {
               {"draft":false,"prerelease":false,"assets":[{"id":21,"name":"Ernest-update.json"},{"id":22,"name":"Ernest-update.zip"}]},
               {"draft":true,"prerelease":false,"assets":[{"id":31,"name":"Ernest-update.json"},{"id":32,"name":"Ernest-update.zip"}]},
               {"draft":false,"prerelease":true,"assets":[{"id":41,"name":"Ernest-update.json"},{"id":42,"name":"Ernest-update.zip"}]},
-              {"draft":false,"prerelease":false,"name":"Ernest 0.1.0","body":"# Changelog\n\n## Unreleased\n\n- New thing\n- Feedback: Better navigation\n\n## 0.1.0\n\n- Old thing","assets":[{"id":11,"name":"Ernest-update.json"},{"id":12,"name":"Ernest-update.zip"}]}
+              {"draft":false,"prerelease":false,"name":"Ernest 0.1.0","published_at":"2026-12-10T02:14:00Z","body":"# Changelog\n\n## Unreleased\n\n- New thing\n- Feedback: Better navigation\n\n## 0.1.0\n\n- Old thing","assets":[{"id":11,"name":"Ernest-update.json"},{"id":12,"name":"Ernest-update.zip"}]}
             ]
             """##
         case ("11", "Bearer fixture", "application/octet-stream"):

@@ -7,19 +7,27 @@ public struct AppUpdate: Sendable {
     public let title: String
     public let notes: [String]
     public let archive: URL
+    public let publishedAt: String?
 
-    public init(build: Int, sha256: String, title: String, notes: [String], archive: URL) {
+    public init(build: Int, sha256: String, title: String, notes: [String], archive: URL, publishedAt: String? = nil) {
         self.build = build
         self.sha256 = sha256
         self.title = title
         self.notes = notes
         self.archive = archive
+        self.publishedAt = publishedAt
     }
 }
 
 public protocol UpdateFeed: Sendable {
     func latest(after build: Int) async throws -> AppUpdate?
-    func download(_ update: AppUpdate) async throws -> URL
+    func download(_ update: AppUpdate, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+}
+
+public extension UpdateFeed {
+    func download(_ update: AppUpdate) async throws -> URL {
+        try await download(update, progress: { _ in })
+    }
 }
 
 public enum UpdateError: LocalizedError {
@@ -53,6 +61,7 @@ public struct GitHubUpdateFeed: UpdateFeed {
         let draft: Bool
         let prerelease: Bool
         let assets: [Asset]
+        let published_at: String?
     }
 
     private struct BuildHint: Decodable { let build: Int }
@@ -68,7 +77,21 @@ public struct GitHubUpdateFeed: UpdateFeed {
         }
     }
 
-    private final class Redirects: NSObject, URLSessionTaskDelegate {
+    private final class TransferDelegate: NSObject, URLSessionDownloadDelegate {
+        let progress: @Sendable (Double) -> Void
+
+        init(progress: @escaping @Sendable (Double) -> Void = { _ in }) {
+            self.progress = progress
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+            guard totalBytesExpectedToWrite > 0 else { return }
+            progress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             guard request.url?.scheme == "https" else { completionHandler(nil); return }
@@ -111,17 +134,18 @@ public struct GitHubUpdateFeed: UpdateFeed {
             }
             guard manifest.build > (newest?.build ?? build) else { continue }
             newest = AppUpdate(build: manifest.build, sha256: manifest.sha256, title: release.name ?? "Ernest",
-                               notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id))
+                               notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id),
+                               publishedAt: release.published_at)
         }
         guard highestMalformed <= (newest?.build ?? build) else { throw UpdateError.invalidRelease }
         return newest
     }
 
-    public func download(_ update: AppUpdate) async throws -> URL {
+    public func download(_ update: AppUpdate, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard let id = Int(update.archive.lastPathComponent), assetURL(id) == update.archive else {
             throw UpdateError.invalidRelease
         }
-        let (file, response) = try await session.download(for: assetRequest(update.archive), delegate: Redirects())
+        let (file, response) = try await session.download(for: assetRequest(update.archive), delegate: TransferDelegate(progress: progress))
         do { try validate(response) } catch {
             try? FileManager.default.removeItem(at: file)
             throw error
@@ -170,7 +194,7 @@ public struct GitHubUpdateFeed: UpdateFeed {
     }
 
     private func read(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request, delegate: Redirects())
+        let (data, response) = try await session.data(for: request, delegate: TransferDelegate())
         try validate(response)
         return data
     }

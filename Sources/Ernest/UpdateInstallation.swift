@@ -6,14 +6,32 @@ import Security
 struct UpdateInstallation: Sendable {
     let destination: URL
     let staging: URL
+    var rollback = false
 
     private var replacement: URL { staging.appendingPathComponent("Ernest.app") }
+    private var backup: URL { Self.backup(at: destination) }
+
+    private static func backup(at destination: URL) -> URL {
+        destination.deletingLastPathComponent().appendingPathComponent(".\(destination.lastPathComponent).previous")
+    }
+
+    static func previous(at destination: URL, identifier: String, before build: Int) -> (version: String, installation: Self)? {
+        let destination = destination.resolvingSymlinksInPath()
+        let installation = Self(destination: destination, staging: backup(at: destination), rollback: true)
+        let app = installation.replacement
+        guard app.resolvingSymlinksInPath().path == app.path,
+              let bundle = Bundle(url: app), bundle.bundleIdentifier == identifier,
+              let value = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let previousBuild = Int(value), previousBuild < build,
+              let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return nil }
+        return (version, installation)
+    }
 
     static func prepare(archive: URL, update: AppUpdate, destination: URL, identifier: String) throws -> Self {
-        guard try GitHubUpdateFeed.checksum(of: archive) == update.sha256 else { throw UpdateError.checksum }
         guard destination.pathExtension == "app", !destination.path.contains("/AppTranslocation/") else {
             throw InstallationError.location
         }
+        guard try GitHubUpdateFeed.checksum(of: archive) == update.sha256 else { throw UpdateError.checksum }
         let parent = destination.resolvingSymlinksInPath().deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: parent.path) else { throw InstallationError.location }
         let staging = parent.appendingPathComponent(".ernest-update-\(UUID().uuidString)")
@@ -37,6 +55,10 @@ struct UpdateInstallation: Sendable {
     }
 
     func replaceAndScheduleRelaunch() throws {
+        if rollback {
+            try Self.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", replacement.path])
+            try Self.run("/usr/bin/codesign", ["--verify", "--strict", replacement.path])
+        }
         try swap()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -50,10 +72,17 @@ struct UpdateInstallation: Sendable {
             try swap()
             throw error
         }
+        if rollback {
+            try? FileManager.default.removeItem(at: staging)
+        } else {
+            let manager = FileManager.default
+            if manager.fileExists(atPath: backup.path) { try? manager.removeItem(at: backup) }
+            try? manager.moveItem(at: staging, to: backup)
+        }
     }
 
     func discard() {
-        try? FileManager.default.removeItem(at: staging)
+        if !rollback { try? FileManager.default.removeItem(at: staging) }
     }
 
     private func swap() throws {

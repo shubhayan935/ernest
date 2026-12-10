@@ -1,5 +1,3 @@
-import { TextSelection } from '@tiptap/pm/state'
-
 export const blocks = [
   ['Text', 'Plain writing', 'page', 'block0', '⌘ ⌥ 0', ['plain paragraph', 'normal body']],
   ['Heading 1', 'Big section heading', 'H1', 'block1', '⌘ ⌥ 1', ['big title', 'large header']],
@@ -44,5 +42,7 @@ export const vectors = entries => entries.map(([title, description, , , , altern
 
 export function searchCommand(overlay, selection) {
   if (overlay === 'search') return 'close'
-  return selection instanceof TextSelection && !selection.empty ? 'link' : 'open'
+  if (!selection || selection.empty) return 'open'
+  const hasText = selection.ranges.some(({ $from, $to }) => $from.doc.textBetween($from.pos, $to.pos).trim())
+  return hasText ? 'link' : 'open'
 }

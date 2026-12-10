@@ -16,6 +16,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let bundle = Bundle.main
+        if let iconFile = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let iconURL = bundle.url(forResource: iconFile, withExtension: nil),
+           let icon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = icon
+        }
         do {
             let root = ProcessInfo.processInfo.environment["ERNEST_LIBRARY"].map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("ernest", isDirectory: true)

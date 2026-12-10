@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -20,6 +20,17 @@ test('tab cycling follows tab order and wraps in both directions', () => {
 test('a nested document points to its parent page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
+})
+
+test('breadcrumbs end with the nested page’s live title and omit root pages', () => {
+  assert.deepEqual(pageBreadcrumbs('', ''), [])
+  assert.deepEqual(pageBreadcrumbs('Drafts.md', 'Drafts'), [])
+  assert.deepEqual(pageBreadcrumbs('Drafts/Essays/Walking.md', 'Walking outside'), [
+    { id: 'Drafts.md', name: 'Drafts' },
+    { id: 'Drafts/Essays.md', name: 'Essays' },
+    { id: 'Drafts/Essays/Walking.md', name: 'Walking outside' },
+  ])
+  assert.deepEqual(pageBreadcrumbs('Drafts/Walking.md', '').at(-1), { id: 'Drafts/Walking.md', name: 'Untitled' })
 })
 
 test('deleting a page affects its own tabs and descendants, not similar names', () => {

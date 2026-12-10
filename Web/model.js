@@ -12,6 +12,16 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function names(id) { return id.replace(/\.md$/i, '').split('/') }
+
+export function pageBreadcrumbs(id, title) {
+  const path = names(id)
+  if (path.length < 2) return []
+  return path.map((name, i) => i === path.length - 1
+    ? { id, name: title.trim() ? title : 'Untitled' }
+    : { id: path.slice(0, i + 1).join('/') + '.md', name })
+}
+
 export function isPageOrChild(id, page) {
   return id === page || id.startsWith(page.slice(0, -3) + '/')
 }

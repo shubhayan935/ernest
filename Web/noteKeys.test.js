@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { noteKey, singleLineNote } from './noteKeys.js'
+import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys.js'
 
 function press(overrides = {}, options) {
   let commits = 0
@@ -37,4 +37,28 @@ test('Enter and Shift+Enter both submit single-line notes without interrupting I
 
 test('single-line notes replace pasted line breaks with spaces', () => {
   assert.equal(singleLineNote('first\r\nsecond\nthird\rfourth\u2028fifth\u2029last'), 'first second third fourth fifth last')
+})
+
+test('multiline comment paste replaces the selection and places the caret after the insertion', () => {
+  const input = {
+    value: 'Before old after',
+    selectionStart: 7,
+    selectionEnd: 10,
+    setRangeText(text, start, end, mode) {
+      assert.deepEqual([text, start, end, mode], ['new words', 7, 10, 'end'])
+      this.value = this.value.slice(0, start) + text + this.value.slice(end)
+      this.selectionStart = this.selectionEnd = start + text.length
+    },
+  }
+  let value
+  const event = {
+    clipboardData: { getData: () => 'new\nwords' },
+    currentTarget: input,
+    preventDefault() { this.defaultPrevented = true },
+  }
+  pasteSingleLineNote(event, next => { value = next })
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(value, 'Before new words after')
+  assert.equal(input.selectionStart, 16)
+  assert.equal(input.selectionEnd, 16)
 })

@@ -266,6 +266,7 @@ function App() {
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
   }
   async function reloadFromDisk(changedID) {
+    if (!changedID) await refresh()
     const session = state.current
     const { id, opening } = session
     if (!id || (changedID && changedID !== id)) return

@@ -926,7 +926,7 @@ function App() {
         <div className={'tree-row' + (item.id === active ? ' current' : '')} data-page-id={item.id} style={{ '--tree-depth': depth }}>
           <button className="tree-page" data-tooltip={item.title} aria-current={item.id === active ? 'page' : undefined} draggable
             onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(pageDragType, item.id) }}
-            onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
+            onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><span>{item.title}</span></button>
           {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
             onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
         </div>

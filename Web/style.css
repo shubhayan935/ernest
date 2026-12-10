@@ -65,8 +65,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .tree-row.current,.side-action.current{background:var(--selection);color:var(--accent)}
 .tree-row{padding-inline:calc(var(--tree-gutter) + min(var(--tree-depth) * 18px, 50%)) 5px}
 .tree-caret{align-self:stretch;flex:0 0 28px;padding:0;display:grid;place-items:center;color:var(--text2)}
-.tree-page{display:flex;gap:6px;align-items:center;min-width:0;flex:1;padding:5px 4px 5px 0;text-align:left}
-.tree-page span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree-page{display:flex;align-items:center;min-width:0;flex:1;padding:5px 4px 5px 0;text-align:left}
+.tree-page span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-action{width:100%;padding:0 var(--tree-gutter);white-space:nowrap;overflow:hidden}
 .side-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pinned{margin-left:auto;flex:none;color:var(--text2);font-size:10px}

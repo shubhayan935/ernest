@@ -748,7 +748,9 @@ function App() {
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
-    const openPage = e => app.current.open(e.detail).catch(() => {})
+    const openPage = e => {
+      if (e.detail !== state.current.id) app.current.open(e.detail).catch(() => {})
+    }
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
     const flush = e => { e.detail.flush = callbacks.current.flushForQuit() }
     const canvas = () => app.current.edit()

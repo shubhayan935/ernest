@@ -1078,7 +1078,7 @@ function App() {
     {notice && <div className="notice" role="status">{notice}</div>}
     <div className="update-anchor">
       <UpdateToast status={update} version={version} hidden={delayed || hideAutomaticUpdate}
-        dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} feedback={feedback} openFeedback={openFeedback} />
+        dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />
     </div>
     {!delayed && update.state === 'setup' && (update.manual || !focus && !showingWhatsNew) &&
       <ConnectUpdates status={update} dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />}

@@ -24,7 +24,7 @@ function Mark({ state, progress }) {
   return <span className="update-mark"><UpdateLogo size={22} state={state} progress={progress} /></span>
 }
 
-export function UpdateToast({ status, version, hidden, dismiss, send, feedback, openFeedback }) {
+export function UpdateToast({ status, version, hidden, dismiss, send }) {
   const [expanded, setExpanded] = useState(false)
   useEffect(() => setExpanded(false), [status.state])
   const { state } = status
@@ -49,15 +49,13 @@ export function UpdateToast({ status, version, hidden, dismiss, send, feedback, 
       {!['checking', 'downloading'].includes(state) && <button className="icon-button update-close" aria-label="Dismiss update notice" onClick={dismiss}><Icon name="close" size={14} /></button>}
     </div>
     {ready && (fixed.length > 0 || also.length > 0) && <div className="update-notes">
-      {fixed.length > 0 && <><div className="update-label">From your feedback</div>
-        {fixed.map((text, index) => {
-          const note = feedback.find(note => feedbackKey(note.text) === feedbackKey(text))
-          const line = <><Icon name="flag" size={14} /><span>{text}</span>{note && <Icon name="arrow" size={12} />}</>
-          return note ? <button className="update-feedback-line" key={index} onClick={() => openFeedback(note.id)}>{line}</button>
-            : <div className="update-feedback-line" key={index}>{line}</div>
-        })}</>}
-      {also.length > 0 && <><div className="update-label">{fixed.length ? 'Also' : 'In this update'}</div>
-        <ul className="update-also">{also.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
+      {[
+        ['From your feedback', fixed],
+        [fixed.length ? 'Also' : 'In this update', also],
+      ].map(([label, items]) => items.length > 0 && <React.Fragment key={label}>
+        <div className="update-label">{label}</div>
+        <ul className="update-bullets">{items.map((text, i) => <li key={i}>{text}</li>)}</ul>
+      </React.Fragment>)}
     </div>}
     {failed && expanded && <p className="update-detail" role="alert">{status.message}</p>}
     {ready && <div className="update-actions"><button onClick={dismiss}>Later</button>

@@ -163,9 +163,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .update-close.icon-button{margin-left:auto;width:20px;height:20px;flex:none;color:var(--text2)}
 .update-notes{min-height:0;overflow:auto;overflow-wrap:anywhere}
 .update-label{font-size:11px;color:var(--text2);margin:14px 0 6px}
-.update-feedback-line{width:100%;display:flex;align-items:center;gap:8px;margin-bottom:4px;padding:7px 8px;border-radius:6px;background:var(--hover);text-align:left}
-.update-feedback-line span:not(.icon){min-width:0;flex:1;font:14px var(--serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.update-also{padding-left:18px;margin:0;font-size:13px;line-height:1.5}
+.update-bullets{padding-left:18px;margin:0;font-size:13px;line-height:1.5}
 .update-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:14px;flex:none}
 .update-actions button{min-height:28px;padding:0 12px;border-radius:6px;font-size:13px}
 .update-actions button:not(.filled):hover{background:var(--hover)}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Handle, MarkerType, NodeResizer, Position, ReactFlow, ReactFlowProvider, addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow } from '@xyflow/react'
 import { NodeViewWrapper } from '@tiptap/react'
 import '@xyflow/react/dist/style.css'
-import { colors, layoutCanvas } from './model'
+import { colors, deleteCanvasSelection, layoutCanvas } from './model'
 import { Icon } from './icons'
 
 const arrow = { type: MarkerType.ArrowClosed, color: 'var(--faint)' }
@@ -25,7 +25,6 @@ const nodeTypes = { box: Box }
 function Diagram({ value, change }) {
   const [full, setFull] = useState(false)
   const [color, setColor] = useState(5)
-  const box = useRef(null)
   const flow = useReactFlow()
   const nodes = value?.nodes ?? []
   const edges = value?.edges ?? []
@@ -46,6 +45,13 @@ function Diagram({ value, change }) {
     if (event.metaKey && event.ctrlKey && event.key === 'f') { event.preventDefault(); event.stopPropagation(); setFull(!full); return }
     if (event.metaKey && event.altKey && event.key === 'l') { event.preventDefault(); event.stopPropagation(); layout(); return }
     const typing = event.target instanceof HTMLTextAreaElement
+    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.target.isContentEditable && !event.target.closest('textarea,input,select')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const remaining = deleteCanvasSelection(nodes, edges)
+      if (remaining.nodes.length !== nodes.length || remaining.edges.length !== edges.length) update(remaining.nodes, remaining.edges)
+      return
+    }
     if (selected && (event.key === 'Tab' || (event.key === 'Enter' && (!typing || !event.shiftKey)))) {
       event.preventDefault()
       event.stopPropagation()
@@ -54,7 +60,7 @@ function Diagram({ value, change }) {
       add({ x: x + (side ? (selected.measured?.width ?? 176) + 56 : 0), y: y + (side ? 0 : 126) }, side ? selected : undefined)
     }
   }
-  return <div className={'diagram' + (full ? ' diagram-full' : '')} ref={box} tabIndex={0} onKeyDown={key}>
+  return <div className={'diagram' + (full ? ' diagram-full' : '')} tabIndex={0} onKeyDown={key}>
     <div className="diagram-top">
       <span><Icon name="canvas" /> Canvas</span>
       <div>
@@ -72,7 +78,7 @@ function Diagram({ value, change }) {
       add(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
     }}>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.2} maxZoom={2.5}
-        panOnScroll zoomOnDoubleClick={false} defaultEdgeOptions={{ markerEnd: arrow }}
+        panOnScroll zoomOnDoubleClick={false} deleteKeyCode={null} defaultEdgeOptions={{ markerEnd: arrow }}
         onNodesChange={changes => update(applyNodeChanges(changes, nodes), edges)}
         onEdgesChange={changes => update(nodes, applyEdgeChanges(changes, edges))}
         onConnect={connection => update(nodes, addEdge({ ...connection, markerEnd: arrow }, edges))}

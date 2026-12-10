@@ -12,6 +12,14 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function deleteCanvasSelection(nodes, edges) {
+  const selected = new Set(nodes.filter(node => node.selected).map(node => node.id))
+  return {
+    nodes: nodes.filter(node => !selected.has(node.id)),
+    edges: edges.filter(edge => !edge.selected && !selected.has(edge.source) && !selected.has(edge.target)),
+  }
+}
+
 export function layoutCanvas(nodes, edges) {
   const levels = new Map(nodes.map(node => [node.id, 0]))
   const visited = new Set()

@@ -65,15 +65,3 @@ export function snapshot(editor, comments, canvases) {
   })
   return { text: editor.getMarkdown(), marks, comments, canvases }
 }
-
-export function changedAnnotations(before, after) {
-  const previousAnnotations = {}, changed = {}
-  for (const key of ['comments', 'marks']) {
-    const previous = before?.[key] ?? []
-    if (JSON.stringify(previous) !== JSON.stringify(after[key])) {
-      previousAnnotations[key] = previous
-      changed[key] = after[key]
-    }
-  }
-  return { ...changed, previousAnnotations }
-}

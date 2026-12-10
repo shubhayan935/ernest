@@ -5,7 +5,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
-import { changedAnnotations, colors, parentOf, snapshot, splitSearch } from './model'
+import { colors, parentOf, snapshot, splitSearch } from './model'
 import { Icon, Logo } from './icons'
 import './style.css'
 
@@ -147,15 +147,7 @@ function App() {
     const opening = session.opening
     const revision = session.revision = (session.revision ?? 0) + 1
     session.retrySave = false
-    send('save', { id, text, previous, ...changedAnnotations(old, value), canvases: value.canvases, undo: session.past, redo: session.future, historyVersion: 1 })
-      .then(annotations => {
-        if (!annotations || id !== session.id || opening !== session.opening) return
-        const latest = snapshot(editor, session.comments, editor.storage.canvas.data)
-        session.past = []; session.future = []; session.editAt = 0
-        apply({ ...latest, ...annotations })
-        session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
-        setError('Annotations changed on disk. Your writing was saved; Ernest kept the disk annotations.')
-      })
+    send('save', { id, ...value, text, previous, undo: session.past, redo: session.future, historyVersion: 1 })
       .catch(() => {
         if (id !== session.id || opening !== session.opening || revision !== session.revision) return
         session.previous = previous

@@ -118,26 +118,13 @@ public struct Library {
         return result
     }
 
-    @discardableResult
-    public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any]) throws -> [String: Any]? {
+    public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any]) throws {
         let file = try url(id)
         let onDisk = try String(contentsOf: file, encoding: .utf8)
         if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
         var value = metadata(file)
-        var reconciled: [String: Any]?
-        if let expected = sidecars["previousAnnotations"] as? [String: Any] {
-            for key in ["comments", "marks"] where sidecars[key] != nil {
-                let current = try JSONSerialization.data(withJSONObject: value[key] ?? [], options: [.sortedKeys])
-                let baseline = try JSONSerialization.data(withJSONObject: expected[key] ?? [], options: [.sortedKeys])
-                if current != baseline { reconciled = ["comments": value["comments"] ?? [], "marks": value["marks"] ?? []]; break }
-            }
-        }
-        for key in ["comments", "marks", "undo", "redo", "historyVersion"] where reconciled == nil && sidecars[key] != nil {
+        for key in ["comments", "marks", "undo", "redo", "historyVersion"] where sidecars[key] != nil {
             value[key] = sidecars[key]
-        }
-        if reconciled != nil {
-            value["undo"] = []
-            value["redo"] = []
         }
         if let canvases = sidecars["canvases"] as? [String: Any] {
             let keys = canvases.keys.filter { UUID(uuidString: $0) != nil }.sorted()
@@ -148,7 +135,6 @@ public struct Library {
         }
         try saveMetadata(value, file)
         if markdown != onDisk { try Data(markdown.utf8).write(to: file, options: .atomic) }
-        return reconciled
     }
 
     public func setTodo(_ id: String, _ todo: Bool) throws {

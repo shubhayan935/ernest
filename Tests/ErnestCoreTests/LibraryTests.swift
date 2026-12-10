@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@Test func staleBodySaveDoesNotReplaceAnnotations() throws {
+@testable import ErnestCore
+
+@Test func savesPreserveOmittedAnnotationsAndPersistExplicitChanges() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try Library(root: root)
@@ -8,19 +10,19 @@ import Testing
     let comments = [["id": "new-thread", "text": "Keep this"]]
     let marks: [[String: Any]] = [["type": "comment", "from": 1, "to": 6]]
     try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
-        "comments": comments, "marks": marks, "previousAnnotations": ["comments": [], "marks": []],
+        "comments": comments, "marks": marks,
     ])
-    try library.save(id, markdown: "Draft continued", previous: "Draft", sidecars: ["previousAnnotations": [:]])
+    try library.save(id, markdown: "Draft continued", previous: "Draft", sidecars: [:])
     #expect(try library.read(id)["comments"] as? [[String: String]] == comments)
     #expect((try library.read(id)["marks"] as? [[String: Any]])?.first?["from"] as? Int == 1)
     #expect(try library.read(id)["markdown"] as? String == "Draft continued")
-    let reconciled = try library.save(id, markdown: "Draft saved again", previous: "Draft continued", sidecars: [
-        "comments": [], "previousAnnotations": ["comments": []],
+    try library.save(id, markdown: "Draft saved again", previous: "Draft continued", sidecars: [
+        "comments": [], "marks": [],
     ])
-    #expect(reconciled?["comments"] as? [[String: String]] == comments)
+    #expect((try library.read(id)["comments"] as? [[String: String]])?.isEmpty == true)
+    #expect((try library.read(id)["marks"] as? [[String: Any]])?.isEmpty == true)
     #expect(try library.read(id)["markdown"] as? String == "Draft saved again")
 }
-@testable import ErnestCore
 
 @Test func pagesStayMarkdownAndMoveWithSidecars() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

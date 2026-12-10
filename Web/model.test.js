@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changedAnnotations, deleteCanvasSelection, layoutCanvas, parentOf, splitSearch } from './model.js'
+import { deleteCanvasSelection, layoutCanvas, parentOf, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -16,13 +16,6 @@ test('canvas deletion removes selected boxes and their connections together', ()
   const nodes = [{ id: 'a', selected: true }, { id: 'b' }, { id: 'c' }]
   const edges = [{ source: 'a', target: 'b' }, { source: 'b', target: 'c', selected: true }, { source: 'c', target: 'b' }]
   assert.deepEqual(deleteCanvasSelection(nodes, edges), { nodes: nodes.slice(1), edges: edges.slice(2) })
-})
-
-test('body-only saves omit stale annotations but explicit removal records the previous value', () => {
-  const comments = [{ id: 'existing' }]
-  const before = { text: 'Draft', marks: [], comments }
-  assert.deepEqual(changedAnnotations(before, { ...before, text: 'Draft updated' }), { previousAnnotations: {} })
-  assert.deepEqual(changedAnnotations(before, { ...before, comments: [] }), { comments: [], previousAnnotations: { comments } })
 })
 
 test('diagram layout keeps boxes distinct and connected children to the right', () => {

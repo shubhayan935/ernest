@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func editsToAnExternallyMovedPageAreRecovered() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(title: "Draft", markdown: "Original")
+    let revision = try #require(try library.read(id)["revision"] as? String)
+    let moved = try library.rename(id, title: "Moved")
+    let comments = [["text": "Local comment"]]
+    let result = try library.save(id, markdown: "Unsaved text", previous: nil,
+                                  sidecars: ["comments": comments], expectedRevision: revision)
+    let recovered = try #require(result["recoveredPage"] as? String)
+    #expect(try library.read(recovered)["markdown"] as? String == "Unsaved text")
+    #expect(try library.read(recovered)["comments"] as? [[String: String]] == comments)
+    #expect(try library.read(moved)["markdown"] as? String == "Original")
+}
+
 @Test func aSidecarOnlyConflictKeepsBothVersions() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

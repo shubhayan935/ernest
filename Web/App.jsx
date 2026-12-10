@@ -157,6 +157,18 @@ function App() {
       try {
         const result = await send('save', { ...value, expectedRevision: session.diskRevision })
         session.diskRevision = result.revision
+        if (result.recoveredPage) {
+          const recovered = result.recoveredPage
+          const replace = id => id === value.id ? recovered : id
+          session.id = recovered
+          if (session.pendingSave) session.pendingSave.id = recovered
+          session.trail = session.trail.map(replace)
+          assignTabs((session.tabs ?? []).map(replace))
+          setActive(recovered); setTitle(names(recovered).at(-1))
+          localStorage.setItem('lastPage', recovered)
+          setNotice('The original page moved. Your writing was saved in “' + names(recovered).at(-1) + '”.')
+          refresh().catch(() => {})
+        }
         if (result.conflictCopy) {
           setError('Your writing was saved. The disk version was kept as “' + names(result.conflictCopy).at(-1) + '”.')
           refresh().catch(() => {})
@@ -268,6 +280,7 @@ function App() {
     const id = state.current.id
     if (!id || !title.trim() || names(id).at(-1) === title.trim()) return
     while (state.current.saving || state.current.pendingSave) await persist()
+    if (id !== state.current.id) return
     const next = await send('rename', { id, text: title.trim() })
     if (next !== id) {
       const replace = item => item === id ? next : item.startsWith(id.slice(0, -3) + '/') ? next.slice(0, -3) + item.slice(id.length - 3) : item
@@ -492,6 +505,7 @@ function App() {
       case 'trash': {
         if (!active) break
         while (session.saving || session.pendingSave) await persist()
+        if (active !== session.id) break
         await send('trash', { id: active })
         const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
         const all = await refresh()

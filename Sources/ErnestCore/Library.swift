@@ -134,7 +134,18 @@ public struct Library {
     public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any],
                      expectedRevision: String? = nil) throws -> [String: Any] {
         let file = try url(id)
-        let disk = try document(at: file)
+        let disk: [String: Any]
+        do {
+            disk = try document(at: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile && expectedRevision != nil {
+            let folder = file.deletingLastPathComponent()
+            let directory = fm.fileExists(atPath: folder.path) ? folder : root
+            let title = String(file.deletingPathExtension().lastPathComponent.prefix(48)) + " (recovered)"
+            let recovered = availableFile(in: directory, title: title)
+            try write(sidecars, markdown: markdown, metadata: [:], to: recovered, writeBody: true)
+            return ["revision": try revision(of: document(at: recovered)),
+                    "recoveredPage": String(recovered.path.dropFirst(root.path.count + 1))]
+        }
         let onDisk = disk["markdown"] as? String
         var conflictCopy: String?
         if let expectedRevision {

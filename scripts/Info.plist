@@ -5,6 +5,7 @@
   <key>CFBundleIdentifier</key><string>com.shubhayan935.ernest</string>
   <key>CFBundleName</key><string>Ernest</string>
   <key>CFBundleDisplayName</key><string>Ernest</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

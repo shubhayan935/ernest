@@ -91,9 +91,19 @@ function App() {
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
   const appRoot = useRef(null)
+  const updateAnchor = useRef(null)
   const tooltip = useRef(null)
 
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
+  useLayoutEffect(() => {
+    const anchor = updateAnchor.current
+    const root = appRoot.current
+    const observer = new ResizeObserver(([entry]) => {
+      root.style.setProperty('--update-toast-height', entry.contentRect.height + 'px')
+    })
+    observer.observe(anchor)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     let received = false
     const receive = e => {
@@ -1062,7 +1072,7 @@ function App() {
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
-    <div className="update-anchor">
+    <div className="update-anchor" ref={updateAnchor}>
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
         dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />
     </div>

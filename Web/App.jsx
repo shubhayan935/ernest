@@ -622,10 +622,10 @@ function App() {
     return items.filter(item => parentOf(item.id) === parent || (!parent && !items.some(other => other.id === parentOf(item.id)))).map(item => {
       const children = items.some(other => parentOf(other.id) === item.id)
       return <React.Fragment key={item.id}>
-        <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ paddingLeft: 7 + depth * 14 }}>
-          <button className="tree-caret" aria-label={collapsed.has(item.id) ? 'Expand' : 'Collapse'} style={{ visibility: children ? 'visible' : 'hidden' }}
-            onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>
-          <button className="tree-page" onClick={() => open(item.id).catch(() => {})}><Icon name="page" /><span>{item.title}</span></button>
+        <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ '--tree-depth': depth }}>
+          {children && <button className="tree-caret" aria-label={collapsed.has(item.id) ? 'Expand' : 'Collapse'} aria-expanded={!collapsed.has(item.id)}
+            onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
+          <button className="tree-page" title={item.title} onClick={() => open(item.id).catch(() => {})}><Icon name="page" /><span>{item.title}</span></button>
         </div>
         {children && !collapsed.has(item.id) && tree(items, item.id, depth + 1)}
       </React.Fragment>
@@ -640,21 +640,24 @@ function App() {
   const commentPane = !focus && showComments && displayed.length > 0
   const hint = splitSearch(query).hint
 
-  return <div className={'app' + (focus ? ' focus' : '')} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+  return <div className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
     {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
     <header className="topbar">
       <div className="window-space" />
       {!focus && <>
         <Button icon="sidebar" label="Sidebar" onClick={() => doRun('sidebar')} />
         <div className="tabs" aria-label="Tabs">
-          {tabs.map(id => <div key={id} className={'tab' + (id === active ? ' active' : '')} draggable
-            onDragStart={event => event.dataTransfer.setData('text/x-ernest-tab', id)} onDragOver={event => event.preventDefault()}
-            onDrop={event => { event.preventDefault(); moveTab(event.dataTransfer.getData('text/x-ernest-tab'), id) }}>
-            <button className="tab-name" onClick={() => open(id, { newTab: true }).catch(() => {})}>{pages.find(item => item.id === id)?.title ?? names(id).at(-1)}</button>
-            <Button icon="close" label="Close" onClick={() => closeTab(id).catch(() => {})} />
-          </div>)}
-          <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
+          {tabs.map(id => {
+            const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
+            return <div key={id} className={'tab' + (id === active ? ' active' : '')} draggable
+              onDragStart={event => event.dataTransfer.setData('text/x-ernest-tab', id)} onDragOver={event => event.preventDefault()}
+              onDrop={event => { event.preventDefault(); moveTab(event.dataTransfer.getData('text/x-ernest-tab'), id) }}>
+              <button className="tab-name" title={tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
+              <Button icon="close" label="Close" onClick={() => closeTab(id).catch(() => {})} />
+            </div>
+          })}
         </div>
+        <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
         <Button icon="search" label="Search" onClick={() => { setQuery(''); setOverlay('search') }} />
         <span className="sync" aria-label="Offline" title="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
       </>}
@@ -665,7 +668,7 @@ function App() {
         <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
         {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (pin === item.id ? ' current' : '')} onClick={async () => {
           try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-        }}><Icon name="check" />{item.title}{pin === item.id && <span className="pinned">In menu bar</span>}</button>)}
+        }} title={item.title}><Icon name="check" /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned">In menu bar</span>}</button>)}
         {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
         <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
         <div className="side-list">{tree(visible)}</div>
@@ -673,7 +676,7 @@ function App() {
           <button className="side-action" onClick={() => showTrash(!trash)}><Icon name="trash" /> Trash</button>
           {trash && <div className="trash-list">{pages.filter(item => item.trashed).map(item => <button className="side-action" key={item.id} onClick={async () => {
             try { const next = await send('restore', { id: item.id }); await refresh(); await open(next, { newTab: true }) } catch {}
-          }} title="Restore">{item.title}<span className="pinned">Restore</span></button>)}
+          }} title={'Restore ' + item.title}><span className="side-title">{item.title}</span><span className="pinned">Restore</span></button>)}
           {!pages.some(item => item.trashed) && <p className="side-empty">Trash is empty</p>}</div>}
         </div>
       </aside>}

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget, todoDropPage } from './model.js'
+import { canvasConnectionDrop, deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget, todoDropPage } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -99,6 +99,29 @@ test('canvas deletion removes selected boxes and their connections together', ()
   const nodes = [{ id: 'a', selected: true }, { id: 'b' }, { id: 'c' }]
   const edges = [{ source: 'a', target: 'b' }, { source: 'b', target: 'c', selected: true }, { source: 'c', target: 'b' }]
   assert.deepEqual(deleteCanvasSelection(nodes, edges), { nodes: nodes.slice(1), edges: edges.slice(2) })
+})
+
+test('a source arrow released on empty canvas retains its handle and release coordinates', () => {
+  const pane = { ownerDocument: { elementFromPoint: (x, y) => x === 17 && y === 24 ? pane : null } }
+  const pointer = { clientX: 17, clientY: 24 }
+  const state = { isValid: null, fromHandle: { type: 'source', nodeId: 'a', id: 'out' } }
+  const drop = { point: { x: 17, y: 24 }, connection: { source: 'a', sourceHandle: 'out' } }
+  assert.deepEqual(canvasConnectionDrop({ type: 'mouseup', ...pointer }, state, pane), drop)
+  assert.deepEqual(canvasConnectionDrop({ type: 'touchend', changedTouches: [pointer] }, state, pane), drop)
+})
+
+test('canvas does not create a box on a completed, canceled or non-pane drop', () => {
+  const pane = { ownerDocument: { elementFromPoint: x => x === 1 ? pane : x === 2 ? {} : null } }
+  const event = { type: 'mouseup', clientX: 1, clientY: 2 }
+  const state = { isValid: false, fromHandle: { type: 'source', nodeId: 'a' } }
+  assert.equal(canvasConnectionDrop(event, { ...state, isValid: true }, pane), undefined)
+  assert.equal(canvasConnectionDrop(event, { ...state, fromHandle: { type: 'target' } }, pane), undefined)
+  assert.equal(canvasConnectionDrop(event, { ...state, fromHandle: null }, pane), undefined)
+  assert.equal(canvasConnectionDrop({ ...event, type: 'mousemove' }, state, pane), undefined)
+  assert.equal(canvasConnectionDrop({ type: 'touchend', changedTouches: [] }, state, pane), undefined)
+  assert.equal(canvasConnectionDrop({ ...event, clientX: 2 }, state, pane), undefined)
+  assert.equal(canvasConnectionDrop({ ...event, clientX: 3 }, state, pane), undefined)
+  assert.equal(canvasConnectionDrop(event, state, null), undefined)
 })
 
 test('diagram layout keeps boxes distinct and connected children to the right', () => {

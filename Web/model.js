@@ -99,6 +99,15 @@ export function deleteCanvasSelection(nodes, edges) {
   }
 }
 
+export function canvasConnectionDrop(event, { isValid, fromHandle }, pane) {
+  if (isValid || fromHandle?.type !== 'source' || !pane) return
+  const pointer = event.type === 'mouseup' ? event : event.type === 'touchend' ? event.changedTouches[0] : null
+  if (!pointer) return
+  const { clientX: x, clientY: y } = pointer
+  if (pane.ownerDocument.elementFromPoint(x, y) !== pane) return
+  return { point: { x, y }, connection: { source: fromHandle.nodeId, sourceHandle: fromHandle.id } }
+}
+
 export function layoutCanvas(nodes, edges) {
   const levels = new Map(nodes.map(node => [node.id, 0]))
   const visited = new Set()

@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 public struct Page: Codable, Equatable, Sendable {
     public let id: String
@@ -104,25 +105,57 @@ public struct Library {
         return String(file.path.dropFirst(root.path.count + 1))
     }
 
-    public func read(_ id: String) throws -> [String: Any] {
-        let file = try url(id)
+    private func document(at file: URL) throws -> [String: Any] {
         var result = metadata(file)
         var canvases = [String: Any]()
         for key in result["canvasIDs"] as? [String] ?? [] where UUID(uuidString: key) != nil {
             if let bytes = try? Data(contentsOf: canvasFile(file, key)),
                let data = try? JSONSerialization.jsonObject(with: bytes) { canvases[key] = data }
         }
-        result["id"] = id
         result["markdown"] = try String(contentsOf: file, encoding: .utf8)
         result["canvases"] = canvases
         return result
     }
 
-    public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any]) throws {
+    private func revision(of document: [String: Any]) throws -> String {
+        let keys = ["markdown", "comments", "marks", "canvases", "undo", "redo", "historyVersion"]
+        let data = try JSONSerialization.data(withJSONObject: document.filter { keys.contains($0.key) }, options: [.sortedKeys])
+        return SHA256.hash(data: data).description
+    }
+
+    public func read(_ id: String) throws -> [String: Any] {
+        var result = try document(at: url(id))
+        result["revision"] = try revision(of: result)
+        result["id"] = id
+        return result
+    }
+
+    @discardableResult
+    public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any],
+                     expectedRevision: String? = nil) throws -> [String: Any] {
         let file = try url(id)
-        let onDisk = try String(contentsOf: file, encoding: .utf8)
-        if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
-        var value = metadata(file)
+        let disk = try document(at: file)
+        let onDisk = disk["markdown"] as? String
+        var conflictCopy: String?
+        if let expectedRevision {
+            if try revision(of: disk) != expectedRevision {
+                let folder = file.deletingLastPathComponent()
+                let title = String(file.deletingPathExtension().lastPathComponent.prefix(43)) + " (disk conflict)"
+                let copy = availableFile(in: folder, title: title)
+                try write(disk, markdown: onDisk ?? "", metadata: disk, to: copy, writeBody: true)
+                conflictCopy = String(copy.path.dropFirst(root.path.count + 1))
+            }
+        } else if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
+        try write(sidecars, markdown: markdown, metadata: disk, to: file, writeBody: markdown != onDisk)
+        var result: [String: Any] = ["revision": try revision(of: document(at: file))]
+        result["conflictCopy"] = conflictCopy
+        return result
+    }
+
+    private func write(_ sidecars: [String: Any], markdown: String, metadata: [String: Any], to file: URL, writeBody: Bool) throws {
+        var value = metadata
+        value.removeValue(forKey: "markdown")
+        value.removeValue(forKey: "canvases")
         for key in ["comments", "marks", "undo", "redo", "historyVersion"] where sidecars[key] != nil {
             value[key] = sidecars[key]
         }
@@ -134,7 +167,7 @@ public struct Library {
             value["canvasIDs"] = keys
         }
         try saveMetadata(value, file)
-        if markdown != onDisk { try Data(markdown.utf8).write(to: file, options: .atomic) }
+        if writeBody { try Data(markdown.utf8).write(to: file, options: .atomic) }
     }
 
     public func setTodo(_ id: String, _ todo: Bool) throws {

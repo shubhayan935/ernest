@@ -2,6 +2,35 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func aSidecarOnlyConflictKeepsBothVersions() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let before = try #require(try library.read(id)["revision"] as? String)
+    let comments = [["text": "Restored from disk"]]
+    let marks = [["from": 1, "to": 3]]
+    let canvas = UUID().uuidString
+    try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
+        "comments": comments, "marks": marks, "canvases": [canvas: ["nodes": [], "edges": []]],
+    ])
+    let result = try library.save(id, markdown: "My draft", previous: nil, sidecars: [
+        "comments": [], "marks": [], "canvases": [:],
+    ], expectedRevision: before)
+    let copy = try #require(result["conflictCopy"] as? String)
+    let disk = try library.read(copy)
+    #expect(disk["markdown"] as? String == "Draft")
+    #expect(disk["comments"] as? [[String: String]] == comments)
+    #expect(disk["marks"] as? [[String: Int]] == marks)
+    #expect((disk["canvases"] as? [String: Any])?[canvas] != nil)
+    let saved = try library.read(id)
+    #expect(saved["markdown"] as? String == "My draft")
+    #expect(saved["revision"] as? String == result["revision"] as? String)
+    let next = try library.save(id, markdown: "My draft continues", previous: nil, sidecars: [:],
+                                expectedRevision: result["revision"] as? String)
+    #expect(next["conflictCopy"] == nil)
+}
+
 @Test func savesPreserveOmittedAnnotationsAndPersistExplicitChanges() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

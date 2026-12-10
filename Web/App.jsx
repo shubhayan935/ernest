@@ -132,35 +132,46 @@ function App() {
     if (!editor || session.loading || !session.id) return
     const value = snapshot(editor, session.comments, editor.storage.canvas.data)
     const old = session.current
-    if (!session.retrySave && old && JSON.stringify(value) === JSON.stringify(old)) return
-    if (track && old) {
+    const changed = !old || JSON.stringify(value) !== JSON.stringify(old)
+    if (!changed && !session.pendingSave) return session.saving
+    if (changed && track && old) {
       const now = Date.now()
       if (!session.editAt || now - session.editAt > 650) session.past = [...session.past.slice(-29), old]
       session.editAt = now
       session.future = []
     }
-    session.current = value
-    const previous = session.previous
-    const text = !session.retrySave && old?.text === value.text ? previous : value.text
-    session.previous = text
-    const id = session.id
-    const opening = session.opening
-    const revision = session.revision = (session.revision ?? 0) + 1
-    session.retrySave = false
-    send('save', { id, ...value, text, previous, undo: session.past, redo: session.future, historyVersion: 1 })
-      .catch(() => {
-        if (id !== session.id || opening !== session.opening || revision !== session.revision) return
-        session.previous = previous
-        session.current = old
-        session.retrySave = true
-      })
+    if (changed) {
+      if (old?.text !== value.text) session.markdown = value.text
+      session.current = value
+      session.pendingSave = { id: session.id, ...value, text: session.markdown,
+        undo: [...session.past], redo: [...session.future], historyVersion: 1 }
+    }
     count()
+    if (!session.saving) session.saving = savePending(session).finally(() => { session.saving = null })
+    return session.saving
+  }
+  async function savePending(session) {
+    while (session.pendingSave) {
+      const value = session.pendingSave
+      session.pendingSave = null
+      try {
+        const result = await send('save', { ...value, expectedRevision: session.diskRevision })
+        session.diskRevision = result.revision
+        if (result.conflictCopy) {
+          setError('Your writing was saved. The disk version was kept as “' + names(result.conflictCopy).at(-1) + '”.')
+          refresh().catch(() => {})
+        }
+      } catch (error) {
+        session.pendingSave ??= value
+        throw error
+      }
+    }
   }
   function count() {
     if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
   }
   function edit() {
-    persist(true)
+    persist(true)?.catch(() => {})
     inspect()
     if (typewriter) {
       const coords = editor.view.coordsAtPos(editor.state.selection.from)
@@ -185,7 +196,7 @@ function App() {
     const value = from.pop()
     apply(value)
     session.editAt = 0
-    persist()
+    persist()?.catch(() => {})
     editor.commands.focus()
   }
 
@@ -193,13 +204,19 @@ function App() {
     if (!id || !editor) return
     const session = state.current
     const request = ++session.opening
-    const doc = await send('openPage', { id })
+    let doc
+    while (request === session.opening) {
+      while (session.saving || session.pendingSave) await persist()
+      const current = session.current
+      doc = await send('openPage', { id })
+      if (current === session.current) break
+    }
     if (request !== session.opening) return
     const old = session.id
     const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
     session.id = id
-    session.previous = doc.markdown
-    session.retrySave = false
+    session.markdown = doc.markdown
+    session.diskRevision = doc.revision
     session.past = doc.historyVersion === 1 ? doc.undo ?? [] : []
     session.future = doc.historyVersion === 1 ? doc.redo ?? [] : []
     session.editAt = 0
@@ -237,6 +254,7 @@ function App() {
   async function rename() {
     const id = state.current.id
     if (!id || !title.trim() || names(id).at(-1) === title.trim()) return
+    while (state.current.saving || state.current.pendingSave) await persist()
     const next = await send('rename', { id, text: title.trim() })
     if (next !== id) {
       const replace = item => item === id ? next : item.startsWith(id.slice(0, -3) + '/') ? next.slice(0, -3) + item.slice(id.length - 3) : item
@@ -256,7 +274,11 @@ function App() {
     const remaining = tabs.filter(item => item !== id)
     state.current.closed.push(id)
     if (id === active) {
-      if (!remaining.length) { await send('closeWindow'); return }
+      if (!remaining.length) {
+        while (state.current.saving || state.current.pendingSave) await persist()
+        await send('closeWindow')
+        return
+      }
       await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
     }
     assignTabs(remaining)
@@ -271,7 +293,7 @@ function App() {
   function updateComments(next) {
     state.current.comments = next
     setComments(next)
-    persist(true)
+    persist(true)?.catch(() => {})
   }
   function draftComment() {
     if (!editor || editor.state.selection.empty) return
@@ -285,7 +307,7 @@ function App() {
     state.current.comments = [...comments, { id, text: note.trim(), author: 'me', created: new Date().toISOString(), replies: [], resolved: false }]
     editor.chain().setTextSelection(range).setMark('comment', { thread: id }).run()
     setComments(state.current.comments); setShowComments(true); selectComment(id); setOverlay(''); setNote('')
-    persist(true)
+    persist(true)?.catch(() => {})
   }
   async function saveFeedback() {
     if (!note.trim()) return
@@ -456,6 +478,7 @@ function App() {
       case 'toggleTodo': await toggleTodo(); break
       case 'trash': {
         if (!active) break
+        while (session.saving || session.pendingSave) await persist()
         await send('trash', { id: active })
         const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
         const all = await refresh()

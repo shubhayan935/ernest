@@ -27,3 +27,14 @@ test('history shortcuts leave text controls, composition, and other chords alone
   ]) assert.deepEqual(press('z', overrides), [false, []])
   assert.deepEqual(press('x'), [false, []])
 })
+
+test('history shortcuts ignore native IME composition and IME key codes', () => {
+  for (const overrides of [
+    { nativeEvent: { isComposing: true } },
+    { keyCode: 229 },
+    { nativeEvent: { keyCode: 229 } },
+  ]) {
+    assert.deepEqual(press('z', overrides), [false, []])
+    assert.deepEqual(press('Z', { ...overrides, shiftKey: true }), [false, []])
+  }
+})

@@ -156,12 +156,19 @@ public struct GitHubUpdateFeed: UpdateFeed {
     static func notes(from body: String) -> [String] {
         var result: [String] = []
         var foundSection = false
+        var continuingBullet = false
         for line in body.components(separatedBy: .newlines) {
             if line.hasPrefix("## ") {
                 if foundSection || !result.isEmpty { break }
                 foundSection = true
             } else if line.hasPrefix("- ") {
                 result.append(String(line.dropFirst(2)))
+                continuingBullet = true
+            } else if continuingBullet, line.hasPrefix("  ") || line.hasPrefix("\t") {
+                let continuation = line.trimmingCharacters(in: .whitespaces)
+                if !continuation.isEmpty { result[result.count - 1] += "\n" + continuation }
+            } else {
+                continuingBullet = false
             }
         }
         if !result.isEmpty { return result }

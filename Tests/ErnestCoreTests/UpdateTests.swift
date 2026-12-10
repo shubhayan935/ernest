@@ -32,6 +32,22 @@ import Testing
     #expect(!GitHubUpdateFeed.Manifest(build: 8, sha256: String(repeating: "z", count: 64)).isValid)
 }
 
+@Test func releaseNotesPreserveIndentedFeedbackContinuations() {
+    let body = """
+    ## Unreleased
+    - Feedback: Center the close button
+      on tabs at every width.
+    - Faster search.
+
+    Unrelated prose.
+      Indented prose outside the list.
+
+    ## Previous
+    - An older fix.
+    """
+    #expect(GitHubUpdateFeed.notes(from: body) == ["Feedback: Center the close button\non tabs at every width.", "Faster search."])
+}
+
 @Test func highestStableBuildWinsWhenGitHubListsReleasesOutOfOrder() async throws {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [ReleaseFixture.self]

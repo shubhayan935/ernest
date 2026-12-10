@@ -39,10 +39,19 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         return false
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        refreshOpenPage()
+    }
+
+    private func refreshOpenPage() {
+        if let web = window?.contentView as? WKWebView { send("remoteChange", NSNull(), to: web) }
+    }
+
     private func showWindow() {
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
+            refreshOpenPage()
             return
         }
         let configuration = WKWebViewConfiguration()

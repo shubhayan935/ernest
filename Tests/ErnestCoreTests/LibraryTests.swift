@@ -31,6 +31,23 @@ import Testing
     #expect(next["conflictCopy"] == nil)
 }
 
+@Test func aMarkdownConflictPreservesTheDiskCopyAndAcceptsFurtherEdits() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let before = try #require(try library.read(id)["revision"] as? String)
+    try Data("External version".utf8).write(to: library.url(id), options: .atomic)
+    let result = try library.save(id, markdown: "My edit", previous: nil, sidecars: [:], expectedRevision: before)
+    let copy = try #require(result["conflictCopy"] as? String)
+    #expect(try library.read(copy)["markdown"] as? String == "External version")
+    #expect(try library.read(id)["markdown"] as? String == "My edit")
+    let refreshed = try #require(try library.read(id)["revision"] as? String)
+    let next = try library.save(id, markdown: "My next edit", previous: nil, sidecars: [:], expectedRevision: refreshed)
+    #expect(next["conflictCopy"] == nil)
+    #expect(try library.read(id)["markdown"] as? String == "My next edit")
+}
+
 @Test func savesPreserveOmittedAnnotationsAndPersistExplicitChanges() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

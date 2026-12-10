@@ -213,6 +213,25 @@ function App() {
     }
     if (request !== session.opening) return
     const old = session.id
+    loadPage(id, doc)
+    const list = session.tabs ?? []
+    const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
+      list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
+    assignTabs(next)
+    if (!options.navigate && session.trail[session.trailIndex] !== id) {
+      session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
+      session.trailIndex = session.trail.length - 1
+    }
+    if (!id.startsWith('feedback/')) localStorage.setItem('lastPage', id)
+    if (options.title) requestAnimationFrame(() => { titleInput.current?.focus(); titleInput.current?.setSelectionRange(0, titleInput.current.value.length) })
+    else {
+      scroller.current?.scrollTo(0, 0)
+      editor.commands.focus('start')
+    }
+    if (options.passage) findAt(options.passage)
+  }
+  function loadPage(id, doc) {
+    const session = state.current
     const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
     session.id = id
     session.markdown = doc.markdown
@@ -224,23 +243,17 @@ function App() {
     apply(value)
     if (!editor.isEditable) editor.setEditable(true, false)
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
-    if (!options.reload) {
-      const list = session.tabs ?? []
-      const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
-        list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
-      assignTabs(next)
-      if (!options.navigate && session.trail[session.trailIndex] !== id) {
-        session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
-        session.trailIndex = session.trail.length - 1
-      }
-      if (!id.startsWith('feedback/')) localStorage.setItem('lastPage', id)
-    }
-    if (options.title) requestAnimationFrame(() => { titleInput.current?.focus(); titleInput.current?.setSelectionRange(0, titleInput.current.value.length) })
-    else if (!options.reload) {
-      scroller.current?.scrollTo(0, 0)
-      editor.commands.focus('start')
-    }
-    if (options.passage) findAt(options.passage)
+  }
+  async function reloadFromDisk(changedID) {
+    const session = state.current
+    const { id, opening } = session
+    if (!id || (changedID && changedID !== id)) return
+    await persist()
+    if (id !== session.id || opening !== session.opening || session.pendingSave || session.saving) return
+    const current = session.current
+    const doc = await send('openPage', { id })
+    if (id === session.id && opening === session.opening && current === session.current &&
+        !session.pendingSave && !session.saving && doc.revision !== session.diskRevision) loadPage(id, doc)
   }
   function assignTabs(next) {
     state.current.tabs = next
@@ -400,7 +413,7 @@ function App() {
       case 'newPage': await create(); break
       case 'newChild': await create(active || null); break
       case 'newTab': setQuery(''); setOverlay('newTab'); break
-      case 'closeWindow': await send(action); break
+      case 'closeWindow': await persist(); await send(action); break
       case 'closeTab': await closeTab(); break
       case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
       case 'nextTab': case 'previousTab': await open(tabs[(tabs.indexOf(active) + tabs.length + (action === 'nextTab' ? 1 : -1)) % tabs.length], { newTab: true }); break
@@ -552,7 +565,7 @@ function App() {
 
   app.current = { edit, inspect, editorKey, addImage, send, open }
   const callbacks = useRef({})
-  callbacks.current = { doRun, open }
+  callbacks.current = { doRun, reloadFromDisk }
   useEffect(() => {
     if (!editor) return
     send('bootstrap').then(async data => {
@@ -562,7 +575,7 @@ function App() {
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
-    const reload = e => { if (e.detail === state.current.id) callbacks.current.open(e.detail, { reload: true }).catch(() => {}) }
+    const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
     window.addEventListener('ernest-reload', reload)

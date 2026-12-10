@@ -1,0 +1,810 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { native } from './bridge'
+import { extensions, loadSnapshot } from './extensions'
+import { blocks, commands, vectors } from './commands'
+import { colors, parentOf, snapshot, splitSearch } from './model'
+import { Icon, Logo } from './icons'
+import './style.css'
+
+function Button({ icon, label, onClick, children, ...props }) {
+  return <button className="icon-button" type="button" title={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
+}
+function names(id) { return id.replace(/\.md$/i, '').split('/') }
+function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
+const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
+
+function App() {
+  const [pages, setPages] = useState([])
+  const [tabs, setTabs] = useState([])
+  const [active, setActive] = useState('')
+  const [title, setTitle] = useState('')
+  const [sidebar, showSidebar] = useState(false)
+  const [peek, setPeek] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const [typewriter, setTypewriter] = useState(false)
+  const [theme, setTheme] = useState(localStorage.getItem('theme') ?? 'system')
+  const [width, setWidth] = useState(1)
+  const [fontSize, setFontSize] = useState(17)
+  const [comments, setComments] = useState([])
+  const [showComments, setShowComments] = useState(true)
+  const [selectedComment, selectComment] = useState(null)
+  const [resolved, showResolved] = useState(false)
+  const [version, setVersion] = useState('')
+  const [pin, setPin] = useState('')
+  const [overlay, setOverlay] = useState('')
+  const [query, setQuery] = useState('')
+  const [hintLabel, setHintLabel] = useState('')
+  const [results, setResults] = useState([])
+  const [chosen, choose] = useState(0)
+  const [slash, setSlash] = useState(null)
+  const [slashItems, setSlashItems] = useState(blocks)
+  const [slashChosen, setSlashChosen] = useState(0)
+  const [selection, setSelection] = useState(null)
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const [trash, showTrash] = useState(false)
+  const [crumbs, showCrumbs] = useState(false)
+  const [wordCount, setWordCount] = useState(0)
+  const [findHits, setFindHits] = useState(0)
+  const [replacement, setReplacement] = useState('')
+  const [notice, setNotice] = useState('')
+  const [collapsed, setCollapsed] = useState(new Set())
+  const state = useRef({ id: '', past: [], future: [], comments: [], previous: '', loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1 })
+  const app = useRef({})
+  const titleInput = useRef(null)
+  const imageInput = useRef(null)
+  const scroller = useRef(null)
+
+  const editor = useEditor({
+    extensions,
+    content: '',
+    editorProps: {
+      attributes: { spellcheck: 'true', 'aria-label': 'Page body' },
+      handleKeyDown(view, event) { return app.current.editorKey?.(view, event) ?? false },
+      handlePaste(_view, event) {
+        const files = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'))
+        if (!files.length) return false
+        files.forEach(file => app.current.addImage(file))
+        return true
+      },
+      handleDrop(_view, event, _slice, moved) {
+        if (moved) return false
+        const files = [...(event.dataTransfer?.files ?? [])].filter(file => file.type.startsWith('image/'))
+        if (!files.length) return false
+        files.forEach(file => app.current.addImage(file))
+        return true
+      },
+      handleClick(_view, _pos, event) {
+        const mark = event.target.closest('[data-thread]')
+        if (mark) { selectComment(mark.dataset.thread); setShowComments(true); return true }
+        const anchor = event.target.closest('a[href]')
+        if (anchor && event.metaKey) {
+          const href = anchor.getAttribute('href')
+          if (href.startsWith('ernest://page/')) app.current.open(decodeURIComponent(href.slice(14)))
+          else app.current.send('openURL', { text: href })
+          return true
+        }
+        return false
+      },
+    },
+    onUpdate() { app.current.edit?.() },
+    onSelectionUpdate() { app.current.inspect?.() },
+  })
+
+  function send(action, params) {
+    return native(action, params).catch(err => { setError(err.message); throw err })
+  }
+  async function refresh() { const list = await send('pages'); setPages(list); return list }
+  const visible = pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
+  const page = pages.find(page => page.id === active)
+
+  function inspect() {
+    if (!editor || state.current.loading) return
+    const { from, to, empty, $from } = editor.state.selection
+    if (!empty && !(editor.state.selection instanceof NodeSelection)) {
+      const a = editor.view.coordsAtPos(from), b = editor.view.coordsAtPos(to)
+      setSelection({ from, to, x: Math.max(145, Math.min(innerWidth - 145, (a.left + b.right) / 2)), y: Math.max(46, Math.min(a.top, b.top) - 39) })
+    } else setSelection(null)
+    if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
+      const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+      const match = /(?:^|\s)\/([^/\n]{0,55})$/.exec(text)
+      if (match) {
+        const start = from - match[1].length - 1
+        const coords = editor.view.coordsAtPos(start)
+        if (state.current.dismissedSlash === start) return
+        setSlash(old => old?.query === match[1] && old?.from === start ? old : {
+          from: start, to: from, query: match[1], x: Math.max(12, Math.min(coords.left, innerWidth - 334)),
+          y: Math.min(coords.bottom + 8, innerHeight - 300),
+        })
+        return
+      }
+    }
+    state.current.dismissedSlash = null
+    setSlash(null)
+  }
+
+  function persist(track = false) {
+    const session = state.current
+    if (!editor || session.loading || !session.id) return
+    const value = snapshot(editor, session.comments, editor.storage.canvas.data)
+    const old = session.current
+    if (old && JSON.stringify(value) === JSON.stringify(old)) return
+    if (track && old) {
+      const now = Date.now()
+      if (!session.editAt || now - session.editAt > 650) session.past = [...session.past.slice(-29), old]
+      session.editAt = now
+      session.future = []
+    }
+    session.current = value
+    const previous = session.previous
+    session.previous = value.text
+    send('save', { id: session.id, ...value, previous, undo: session.past, redo: session.future }).catch(() => {})
+    count()
+  }
+  function count() {
+    if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
+  }
+  function edit() {
+    persist(true)
+    inspect()
+    if (typewriter) {
+      const coords = editor.view.coordsAtPos(editor.state.selection.from)
+      scroller.current?.scrollBy(0, coords.top - innerHeight / 2)
+    }
+  }
+  function apply(value) {
+    const session = state.current
+    session.loading = true
+    session.comments = value.comments ?? []
+    loadSnapshot(editor, value)
+    setComments(session.comments)
+    session.loading = false
+    count()
+  }
+  function history(redo = false) {
+    const session = state.current
+    const from = redo ? session.future : session.past
+    const to = redo ? session.past : session.future
+    if (!from.length || !session.current) return
+    to.push(session.current)
+    const value = from.pop()
+    apply(value)
+    session.editAt = 0
+    persist()
+    editor.commands.focus()
+  }
+
+  async function open(id, options = {}) {
+    if (!id || !editor) return
+    const session = state.current
+    const request = ++session.opening
+    const doc = await send('read', { id })
+    if (request !== session.opening) return
+    const old = session.id
+    const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
+    session.id = id
+    session.previous = doc.markdown
+    session.past = doc.undo ?? []
+    session.future = doc.redo ?? []
+    session.editAt = 0
+    setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null); showCrumbs(false)
+    apply(value)
+    session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
+    if (!options.reload) {
+      setTabs(list => list.includes(id) ? list : options.newTab || !old ? [...list, id] :
+        list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id])
+      if (!options.navigate && session.trail[session.trailIndex] !== id) {
+        session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
+        session.trailIndex = session.trail.length - 1
+      }
+      if (!id.startsWith('feedback/')) localStorage.setItem('lastPage', id)
+    }
+    if (options.title) requestAnimationFrame(() => { titleInput.current?.focus(); titleInput.current?.setSelectionRange(0, titleInput.current.value.length) })
+    else if (!options.reload) {
+      scroller.current?.scrollTo(0, 0)
+      editor.commands.focus('start')
+    }
+    if (options.passage) findAt(options.passage)
+  }
+  async function create(parent = null) {
+    const id = await send('create', parent ? { parent } : {})
+    await refresh()
+    await open(id, { newTab: true, title: true })
+  }
+  async function rename() {
+    const id = state.current.id
+    if (!id || !title.trim() || names(id).at(-1) === title.trim()) return
+    const next = await send('rename', { id, text: title.trim() })
+    if (next !== id) {
+      const replace = item => item === id ? next : item.startsWith(id.slice(0, -3) + '/') ? next.slice(0, -3) + item.slice(id.length - 3) : item
+      const session = state.current
+      session.id = next
+      session.trail = session.trail.map(replace)
+      setTabs(list => list.map(replace))
+      setActive(next)
+      setTitle(names(next).at(-1))
+      if (pin) setPin(replace(pin))
+      localStorage.setItem('lastPage', next)
+      await refresh()
+    }
+  }
+  async function closeTab(id = active) {
+    if (!id) return
+    const remaining = tabs.filter(item => item !== id)
+    state.current.closed.push(id)
+    if (id === active) {
+      if (!remaining.length) { await send('closeWindow'); return }
+      await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
+    }
+    setTabs(remaining)
+  }
+  async function toggleTodo() {
+    if (!page) return
+    await send('todo', { id: active, enabled: !page.todo })
+    if (page.todo && pin === active) setPin('')
+    await refresh()
+  }
+
+  function updateComments(next) {
+    state.current.comments = next
+    setComments(next)
+    persist(true)
+  }
+  function draftComment() {
+    if (!editor || editor.state.selection.empty) return
+    state.current.commentRange = { from: editor.state.selection.from, to: editor.state.selection.to }
+    setNote(''); setSelection(null); setOverlay('comment')
+  }
+  function saveComment() {
+    const range = state.current.commentRange
+    if (!range || !note.trim()) return
+    const id = crypto.randomUUID()
+    state.current.comments = [...comments, { id, text: note.trim(), author: 'me', created: new Date().toISOString(), replies: [], resolved: false }]
+    editor.chain().setTextSelection(range).setMark('comment', { thread: id }).run()
+    setComments(state.current.comments); setShowComments(true); selectComment(id); setOverlay(''); setNote('')
+    persist(true)
+  }
+  async function saveFeedback() {
+    if (!note.trim()) return
+    await send('feedback', { text: note.trim(), page: active })
+    setOverlay(''); setNote(''); setNotice('Feedback saved'); await refresh()
+  }
+  function setLink() {
+    setNote(editor?.getAttributes('link').href ?? ''); setOverlay('link'); setSelection(null)
+  }
+  function commitLink() {
+    const href = note.trim()
+    if (!href) editor?.chain().focus().unsetLink().run()
+    else {
+      const target = /^(https?:|mailto:|ernest:)/i.test(href) ? href : 'https://' + href
+      const chain = editor.chain().focus()
+      if (editor.state.selection.empty) chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href: target } }] }).run()
+      else chain.setLink({ href: target }).run()
+    }
+    setOverlay(''); setNote('')
+  }
+  function addImage(file) {
+    if (!file?.type.startsWith('image/')) return
+    if (file.size > 8 * 1024 * 1024) { setError('Choose an image smaller than 8 MB.'); return }
+    const id = state.current.id
+    const reader = new FileReader()
+    reader.onload = () => { if (state.current.id === id) editor.chain().focus().setImage({ src: reader.result, alt: file.name }).run() }
+    reader.readAsDataURL(file)
+  }
+
+  function matches(word) {
+    const list = []
+    if (word && editor) editor.state.doc.descendants((node, pos) => {
+      if (!node.isText) return
+      const text = node.text.toLowerCase(), needle = word.toLowerCase()
+      for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + needle.length)) list.push({ from: pos + i, to: pos + i + needle.length })
+    })
+    return list
+  }
+  function findAt(word, direction = 1) {
+    const list = matches(word)
+    setFindHits(list.length)
+    if (!list.length) return
+    const idx = state.current.findAt = (state.current.findAt + direction + list.length) % list.length
+    editor.commands.setTextSelection(list[idx])
+    const coords = editor.view.coordsAtPos(list[idx].from)
+    scroller.current?.scrollBy(0, coords.top - innerHeight / 2)
+  }
+  function moveBlock(mode) {
+    const { $from } = editor.state.selection
+    const index = $from.index(0)
+    const doc = editor.state.doc
+    if (index >= doc.childCount) return
+    const nodes = []
+    doc.forEach(node => nodes.push(node))
+    if (mode === 'duplicate') nodes.splice(index + 1, 0, nodes[index])
+    else if (mode === 'deleteBlock') nodes.splice(index, 1)
+    else {
+      const other = index + (mode === 'up' ? -1 : 1)
+      if (other < 0 || other >= nodes.length) return
+      ;[nodes[index], nodes[other]] = [nodes[other], nodes[index]]
+    }
+    if (!nodes.length) nodes.push(editor.schema.nodes.paragraph.create())
+    const tr = editor.state.tr.replaceWith(0, doc.content.size, nodes)
+    const target = mode === 'up' ? index - 1 : mode === 'down' ? index + 1 : index
+    const pos = nodes.slice(0, target).reduce((sum, node) => sum + node.nodeSize, 0)
+    editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size)))))
+    editor.commands.focus()
+  }
+  function checkItem() {
+    const { $from } = editor.state.selection
+    for (let depth = $from.depth; depth > 0; depth--) {
+      const node = $from.node(depth)
+      if (node.type.name === 'taskItem') {
+        editor.view.dispatch(editor.state.tr.setNodeMarkup($from.before(depth), undefined, { ...node.attrs, checked: !node.attrs.checked }))
+        break
+      }
+    }
+  }
+
+  async function run(action) {
+    const session = state.current
+    const target = document.activeElement
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+      if (['undo', 'redo'].includes(action)) { document.execCommand(action); return }
+      if (action === 'plainPaste') { document.execCommand('paste'); return }
+    }
+    if (/^tab[1-9]$/.test(action)) { await open(Number(action.at(-1)) === 9 ? tabs.at(-1) : tabs[Number(action.at(-1)) - 1], { newTab: true }); return }
+    const chain = () => editor.chain().focus()
+    switch (action) {
+      case 'newPage': await create(); break
+      case 'newChild': await create(active || null); break
+      case 'newTab': setQuery(''); setOverlay('newTab'); break
+      case 'newWindow': case 'closeWindow': await send(action); break
+      case 'closeTab': await closeTab(); break
+      case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
+      case 'nextTab': case 'previousTab': await open(tabs[(tabs.indexOf(active) + tabs.length + (action === 'nextTab' ? 1 : -1)) % tabs.length], { newTab: true }); break
+      case 'back': case 'forward': {
+        const i = session.trailIndex + (action === 'back' ? -1 : 1)
+        if (session.trail[i]) { session.trailIndex = i; await open(session.trail[i], { navigate: true }) }
+        break
+      }
+      case 'sidebar': showSidebar(!sidebar); setPeek(false); break
+      case 'focus': setFocus(!focus); setPeek(false); break
+      case 'typewriter': setTypewriter(!typewriter); break
+      case 'theme': setTheme(document.documentElement.dataset.theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'light' : 'dark'); break
+      case 'narrower': setWidth(Math.max(0, width - 1)); break
+      case 'wider': setWidth(Math.min(2, width + 1)); break
+      case 'larger': setFontSize(Math.min(29, fontSize + 1)); break
+      case 'smaller': setFontSize(Math.max(12, fontSize - 1)); break
+      case 'resetText': setFontSize(17); break
+      case 'fullscreen': case 'autoLayout': {
+        const diagram = document.activeElement?.closest('.diagram')
+        if (diagram) diagram.querySelector('button[aria-label="' + (action === 'fullscreen' ? 'Canvas full screen' : 'Auto layout') + '"]')?.click()
+        else if (action === 'fullscreen') await send(action)
+        break
+      }
+      case 'search':
+        if (!editor.state.selection.empty && editor.isFocused) setLink()
+        else { setQuery(''); setOverlay('search') }
+        break
+      case 'find': case 'replace': setQuery(''); setOverlay(action); session.findAt = -1; setFindHits(0); break
+      case 'findNext': findAt(query); break
+      case 'findPrevious': findAt(query, -1); break
+      case 'copyLink': await send('copy', { text: 'ernest://page/' + encodeURIComponent(active) }); setNotice('Page link copied'); break
+      case 'bold': chain().toggleBold().run(); break
+      case 'italic': chain().toggleItalic().run(); break
+      case 'underline': chain().toggleUnderline().run(); break
+      case 'strike': chain().toggleStrike().run(); break
+      case 'code': chain().toggleCode().run(); break
+      case 'link': setLink(); break
+      case 'highlight': chain().toggleHighlight({ color: 'var(--tint-3)' }).run(); break
+      case 'clear': chain().unsetAllMarks().clearNodes().run(); break
+      case 'block0': chain().setParagraph().run(); break
+      case 'block1': case 'block2': case 'block3': chain().toggleHeading({ level: Number(action.at(-1)) }).run(); break
+      case 'block4': chain().toggleTaskList().run(); break
+      case 'block5': chain().toggleBulletList().run(); break
+      case 'block6': chain().toggleOrderedList().run(); break
+      case 'block7': chain().toggleBlockquote().run(); break
+      case 'block8': chain().toggleCodeBlock().run(); break
+      case 'block9': chain().toggleWrap('callout').run(); break
+      case 'divider': chain().setHorizontalRule().run(); break
+      case 'canvas': chain().insertContent({ type: 'canvas', attrs: { id: crypto.randomUUID() } }).run(); break
+      case 'image': imageInput.current?.click(); break
+      case 'date': case 'time': chain().insertContent(action === 'date' ? new Date().toLocaleDateString(undefined, { dateStyle: 'long' }) : new Date().toLocaleTimeString(undefined, { timeStyle: 'short' })).run(); break
+      case 'outline': {
+        const list = []
+        editor.state.doc.descendants(node => { if (node.type.name === 'heading') list.push(node.textContent) })
+        if (list.length) chain().insertContent({ type: 'bulletList', content: list.map(text => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })) }).run()
+        break
+      }
+      case 'duplicate': case 'deleteBlock': moveBlock(action); break
+      case 'moveUp': moveBlock('up'); break
+      case 'moveDown': moveBlock('down'); break
+      case 'checkItem': checkItem(); break
+      case 'plainPaste': { const text = await send('pasteboard'); if (text) chain().insertContent({ type: 'text', text }).run(); break }
+      case 'undo': history(); break
+      case 'redo': history(true); break
+      case 'comment': draftComment(); break
+      case 'comments': setShowComments(!showComments); break
+      case 'nextComment': case 'previousComment': {
+        const list = comments.filter(item => !item.resolved)
+        const i = list.findIndex(item => item.id === selectedComment)
+        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null)
+        setShowComments(true)
+        break
+      }
+      case 'resolveComment': if (selectedComment) updateComments(comments.map(item => item.id === selectedComment ? { ...item, resolved: !item.resolved } : item)); break
+      case 'toggleTodo': await toggleTodo(); break
+      case 'trash': {
+        if (!active) break
+        await send('trash', { id: active })
+        const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
+        const all = await refresh()
+        const next = remaining.at(-1) ?? all.find(el => !el.trashed && !el.id.startsWith('feedback/'))?.id
+        setTabs(remaining)
+        if (next) await open(next, { newTab: true }); else await create()
+        break
+      }
+      case 'import': { const ids = await send('import'); await refresh(); if (ids.length) await open(ids[0], { newTab: true }); break }
+      case 'export': setOverlay('export'); break
+      case 'exportPDF': await exportAs('pdf'); break
+      case 'print': await send('print'); break
+      case 'reveal': await send('reveal'); break
+      case 'feedback': setNote(''); setOverlay('feedback'); break
+      case 'feedbackList': await refresh(); setOverlay('feedbackList'); break
+      case 'textColor': case 'settings': case 'shortcuts': case 'history': setOverlay(action); break
+      default: break
+    }
+  }
+  async function exportAs(format) {
+    setOverlay('')
+    await send('export', { format, title, text: format === 'txt' ? editor.getText() : editor.getMarkdown() })
+  }
+  function doRun(action) { run(action).catch(() => {}) }
+
+  function useSlash(entry) {
+    if (!slash || !entry) return
+    editor.chain().focus().deleteRange({ from: slash.from, to: slash.to }).run()
+    setSlash(null)
+    doRun(entry[3])
+  }
+  function editorKey(view, event) {
+    if (slash && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)) {
+      if (event.key === 'Escape') { state.current.dismissedSlash = slash.from; setSlash(null) }
+      else if (event.key === 'Enter') useSlash(slashItems[slashChosen])
+      else setSlashChosen(i => Math.max(0, Math.min(slashItems.length - 1, i + (event.key === 'ArrowDown' ? 1 : -1))))
+      event.preventDefault()
+      return true
+    }
+    const shortcut = event.metaKey && !event.ctrlKey ? (
+      event.key === 'Enter' ? event.shiftKey ? 'resolveComment' : 'checkItem'
+        : event.shiftKey && event.key === 'ArrowUp' ? 'moveUp'
+        : event.shiftKey && event.key === 'ArrowDown' ? 'moveDown'
+        : event.altKey && event.key === 'ArrowUp' ? 'previousComment'
+        : event.altKey && event.key === 'ArrowDown' ? 'nextComment'
+        : null
+    ) : null
+    if (shortcut) { event.preventDefault(); doRun(shortcut); return true }
+    if (event.key === 'Tab' && editor.isActive('taskItem')) {
+      event.preventDefault()
+      return event.shiftKey ? editor.commands.liftListItem('taskItem') : editor.commands.sinkListItem('taskItem')
+    }
+    if (event.key === 'Tab' && editor.isActive('listItem')) {
+      event.preventDefault()
+      return event.shiftKey ? editor.commands.liftListItem('listItem') : editor.commands.sinkListItem('listItem')
+    }
+    if (event.key === 'Escape' && !overlay && !(view.state.selection instanceof NodeSelection)) {
+      const pos = view.state.selection.$from.depth ? view.state.selection.$from.before(1) : view.state.selection.from
+      const node = view.state.doc.nodeAt(pos)
+      if (node && NodeSelection.isSelectable(node)) {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+        return true
+      }
+    }
+    return false
+  }
+
+  app.current = { edit, inspect, editorKey, addImage, send, open }
+  const callbacks = useRef({})
+  callbacks.current = { doRun, open }
+  useEffect(() => {
+    if (!editor) return
+    send('bootstrap').then(async data => {
+      setVersion(data.version); setPages(data.pages)
+      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
+      const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? available.sort(byRecent)[0]?.id
+      if (id) await open(id, { newTab: true })
+    }).catch(() => {})
+    const command = e => callbacks.current.doRun(e.detail)
+    const reload = e => { if (e.detail === state.current.id) callbacks.current.open(e.detail, { reload: true }).catch(() => {}) }
+    const canvas = () => app.current.edit()
+    window.addEventListener('ernest-command', command)
+    window.addEventListener('ernest-reload', reload)
+    editor.on('canvasUpdate', canvas)
+    return () => { window.removeEventListener('ernest-command', command); window.removeEventListener('ernest-reload', reload); editor.off('canvasUpdate', canvas) }
+  }, [editor])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('theme', theme)
+  }, [theme])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 2300)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
+    if (!slash) return
+    let current = true
+    setSlashChosen(0)
+    if (!slash.query) setSlashItems(blocks)
+    else send('rank', { text: slash.query, options: vectors(blocks) })
+      .then(order => { if (current) setSlashItems(order.map(i => blocks[i]).slice(0, 8)) }).catch(() => {})
+    return () => { current = false }
+  }, [slash?.query])
+  useEffect(() => {
+    if (!['search', 'newTab'].includes(overlay)) return
+    let current = true
+    choose(0)
+    const parsed = splitSearch(query)
+    if (!query.trim()) {
+      setHintLabel('')
+      setResults([...visible].sort(byRecent).slice(0, 8).map(item => ({ kind: 'page', page: item.id, title: item.title })))
+      return
+    }
+    const timer = setTimeout(() => {
+      const text = parsed.query
+      Promise.all([
+        send('search', parsed),
+        text ? send('rank', { text, options: vectors(commands) }) : Promise.resolve([]),
+      ]).then(([found, order]) => {
+        if (!current) return
+        setHintLabel(found.hint)
+        const hits = found.hits.slice(0, 24)
+        const actions = order.slice(0, 4).map(i => ({ kind: 'command', title: commands[i][0], icon: commands[i][2], action: commands[i][3], keys: commands[i][4] }))
+        if (!hits.length) setResults(actions)
+        else setResults([...hits, ...actions])
+      }).catch(() => {})
+    }, 55)
+    return () => { current = false; clearTimeout(timer) }
+  }, [overlay, query, pages])
+
+  useEffect(() => {
+    if (!overlay) return
+    const dismiss = event => {
+      if (event.key === 'Escape') { event.preventDefault(); setOverlay(''); editor?.commands.focus() }
+    }
+    window.addEventListener('keydown', dismiss)
+    return () => window.removeEventListener('keydown', dismiss)
+  }, [overlay, editor])
+  useEffect(() => {
+    document.querySelector('.palette-row.selected, .slash-row.selected')?.scrollIntoView({ block: 'nearest' })
+  }, [chosen, slashChosen])
+  useEffect(() => {
+    if (!selectedComment) return
+    document.querySelector('[data-comment-card="' + CSS.escape(selectedComment) + '"]')?.scrollIntoView({ block: 'nearest' })
+  }, [selectedComment])
+
+  function resultAction(result, newTab = false) {
+    if (!result) return
+    setOverlay('')
+    if (result.action) doRun(result.action)
+    else open(result.page, { newTab: newTab || overlay === 'newTab', passage: result.passage }).catch(() => {})
+  }
+  function chooseResult(e) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); choose(i => Math.max(0, Math.min(results.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (overlay === 'newTab' && !query && !e.metaKey) { setOverlay(''); doRun('newPage') }
+      else resultAction(results[chosen], e.metaKey)
+    } else if (e.key === 'Backspace' && query.endsWith(']')) {
+      e.preventDefault(); setQuery(splitSearch(query).query)
+    }
+  }
+  function moveTab(from, to) {
+    if (!from || from === to || !tabs.includes(from)) return
+    const list = tabs.filter(item => item !== from)
+    list.splice(tabs.indexOf(to), 0, from)
+    setTabs(list)
+  }
+  function noteKey(event, commit) {
+    if (event.key === 'Enter' && (event.metaKey || (!event.shiftKey && overlay !== 'comment'))) {
+      event.preventDefault()
+      commit()
+    }
+  }
+  function tree(items, parent = '', depth = 0) {
+    return items.filter(item => parentOf(item.id) === parent || (!parent && !items.some(other => other.id === parentOf(item.id)))).map(item => {
+      const children = items.some(other => parentOf(other.id) === item.id)
+      return <React.Fragment key={item.id}>
+        <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ paddingLeft: 7 + depth * 14 }}>
+          <button className="tree-caret" aria-label={collapsed.has(item.id) ? 'Expand' : 'Collapse'} style={{ visibility: children ? 'visible' : 'hidden' }}
+            onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>
+          <button className="tree-page" onClick={() => open(item.id).catch(() => {})}><Icon name="page" /><span>{item.title}</span></button>
+        </div>
+        {children && !collapsed.has(item.id) && tree(items, item.id, depth + 1)}
+      </React.Fragment>
+    })
+  }
+
+  const openSidebar = !focus && (sidebar || peek)
+  const path = active ? names(active) : []
+  const breadcrumb = path.map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
+  const shownComments = comments.filter(item => resolved ? item.resolved : !item.resolved)
+  const displayed = shownComments.filter(item => selectedComment ? item.id === selectedComment : true)
+  const commentPane = !focus && showComments && displayed.length > 0
+  const hint = splitSearch(query).hint
+
+  return <div className={'app' + (focus ? ' focus' : '')} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+    {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
+    <header className="topbar">
+      <div className="window-space" />
+      {!focus && <>
+        <Button icon="sidebar" label="Sidebar" onClick={() => doRun('sidebar')} />
+        <div className="tabs" aria-label="Tabs">
+          {tabs.map(id => <div key={id} className={'tab' + (id === active ? ' active' : '')} draggable
+            onDragStart={event => event.dataTransfer.setData('text/x-ernest-tab', id)} onDragOver={event => event.preventDefault()}
+            onDrop={event => { event.preventDefault(); moveTab(event.dataTransfer.getData('text/x-ernest-tab'), id) }}>
+            <button className="tab-name" onClick={() => open(id, { newTab: true }).catch(() => {})}>{pages.find(item => item.id === id)?.title ?? names(id).at(-1)}</button>
+            <Button icon="close" label="Close" onClick={() => closeTab(id).catch(() => {})} />
+          </div>)}
+          <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
+        </div>
+        <Button icon="search" label="Search" onClick={() => { setQuery(''); setOverlay('search') }} />
+        <span className="sync" aria-label="Offline" title="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+      </>}
+    </header>
+    <div className="workspace">
+      {openSidebar && <aside className={'sidebar' + (peek && !sidebar ? ' peek' : '')} onMouseLeave={() => setPeek(false)}>
+        <div className="brand"><Logo /><span>Ernest</span></div>
+        <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
+        {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (pin === item.id ? ' current' : '')} onClick={async () => {
+          try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
+        }}><Icon name="check" />{item.title}{pin === item.id && <span className="pinned">In menu bar</span>}</button>)}
+        {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
+        <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
+        <div className="side-list">{tree(visible)}</div>
+        <div className="side-bottom">
+          <button className="side-action" onClick={() => showTrash(!trash)}><Icon name="trash" /> Trash</button>
+          {trash && <div className="trash-list">{pages.filter(item => item.trashed).map(item => <button className="side-action" key={item.id} onClick={async () => {
+            try { const next = await send('restore', { id: item.id }); await refresh(); await open(next, { newTab: true }) } catch {}
+          }} title="Restore">{item.title}<span className="pinned">Restore</span></button>)}
+          {!pages.some(item => item.trashed) && <p className="side-empty">Trash is empty</p>}</div>}
+        </div>
+      </aside>}
+      <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
+        if (selection) setSelection(null)
+        if (slash) setSlash(null)
+      }}>
+        <div className="page-area">
+          <article>
+            {!focus && <nav className="breadcrumbs" aria-label="Breadcrumbs">
+              {breadcrumb.length > 3 ? <>
+                <button onClick={() => open(breadcrumb[0].id).catch(() => {})}>{breadcrumb[0].name}</button><Icon name="arrow" size={12} />
+                <button aria-expanded={crumbs} onClick={() => showCrumbs(!crumbs)}>…</button><Icon name="arrow" size={12} />
+                {crumbs && <div className="crumb-menu">{breadcrumb.slice(1, -1).map(item => <button key={item.id} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>)}</div>}
+                <span>{breadcrumb.at(-1).name}</span>
+              </> : breadcrumb.map((item, i) => <React.Fragment key={item.id}>
+                {i > 0 && <Icon name="arrow" size={12} />}
+                {item.id === active ? <span>{title}</span> : <button onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
+              </React.Fragment>)}
+            </nav>}
+            {!focus && <div className="page-symbol"><Icon name="page" size={25} /></div>}
+            <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
+              value={title} onChange={event => setTitle(event.target.value)}
+              onBlur={() => rename().catch(() => {})}
+              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
+            />
+            <EditorContent editor={editor} className="writing" />
+          </article>
+          {commentPane && <aside className="comments-pane" aria-label="Comments">
+            <div className="comments-heading">Comments <button onClick={() => { selectComment(null); showResolved(!resolved) }}>{resolved ? 'Open' : 'Resolved'}</button></div>
+            {displayed.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+          </aside>}
+        </div>
+      </main>
+    </div>
+    {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
+    <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
+    <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
+    {notice && <div className="notice" role="status">{notice}</div>}
+    {error && <div className="error" role="alert">{error}<Button icon="close" label="Dismiss" onClick={() => setError('')} /></div>}
+
+    {selection && !overlay && !slash && <div className="selection-toolbar" style={{ left: selection.x, top: selection.y }} onMouseDown={e => e.preventDefault()}>
+      <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
+      <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
+      <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
+      <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
+      <Button icon="link" label="Link" onClick={() => doRun('link')} />
+      <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
+    </div>}
+    {slash && !overlay && <div className="slash-menu" style={{ left: slash.x, top: slash.y }} role="listbox" aria-label="Slash commands">
+      <div className="result-label">{slash.query ? 'Best matches' : 'Blocks'}</div>
+      {slashItems.map((item, i) => <button key={item[3]} role="option" aria-selected={i === slashChosen}
+        className={'slash-row' + (i === slashChosen ? ' selected' : '')} onMouseDown={e => e.preventDefault()} onClick={() => useSlash(item)}>
+        <span className="block-icon">{item[2].startsWith('H') ? item[2] : <Icon name={item[2]} />}</span>
+        <span className="result-text">{item[0]}<small>{item[1]}</small></span>
+        {item[4] && <kbd>{item[4]}</kbd>}
+      </button>)}
+    </div>}
+
+    {['search', 'newTab'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
+      <section className="palette" role="dialog" aria-label={overlay === 'search' ? 'Search' : 'New tab'}>
+        <div className="palette-input"><Icon name="search" size={20} /><input autoFocus aria-label="Search" value={query}
+          placeholder={overlay === 'newTab' ? 'Open a page or create a new one…' : 'Find anything…'} onKeyDown={chooseResult} onChange={e => setQuery(e.target.value)} /><kbd>Esc</kbd></div>
+        {hint && <div className="hint-row"><button onClick={() => setQuery(splitSearch(query).query)}>{hint} → {hintLabel || 'Prioritize'} <span>×</span></button></div>}
+        <div className="palette-results">
+          {overlay === 'newTab' && <button className="palette-row" onClick={() => { setOverlay(''); doRun('newPage') }}><Icon name="plus" /><span className="result-text">New page</span><kbd>↵</kbd></button>}
+          {!results.length && <div className="result-label">No results. Try fewer or different words.</div>}
+          {results.map((result, i) => <React.Fragment key={i}>
+            {(i === 0 || results[i - 1].kind !== result.kind) && <div className="result-label">{!query && result.kind === 'page' ? 'Recent pages' : groups[result.kind] ?? 'Passages'}</div>}
+            <button className={'palette-row' + (chosen === i ? ' selected' : '')} onMouseEnter={() => choose(i)} onClick={event => resultAction(result, event.metaKey)}>
+              <Icon name={result.icon ?? (result.kind === 'comment' ? 'comment' : result.kind === 'canvas' ? 'canvas' : 'page')} />
+              <span className="result-text">{result.title}{result.passage && <small><Matched text={result.passage} query={splitSearch(query).query} /></small>}</span>
+              {result.keys && <kbd>{result.keys}</kbd>}
+              {chosen === i && !result.keys && <kbd>↵</kbd>}
+            </button>
+          </React.Fragment>)}
+        </div>
+        <div className="palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>↵</kbd> Open</span><span><kbd>⌘ ↵</kbd> New tab</span><span className="hint-tip">Use [brackets] to put results first</span></div>
+      </section>
+    </div>}
+
+    {overlay === 'feedback' && <div className="feedback-pop panel" role="dialog" aria-label="Feedback">
+      <div className="panel-title"><Icon name="flag" /> Feedback <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
+      <textarea autoFocus aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
+      <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
+    </div>}
+    {['find', 'replace'].includes(overlay) && <div className="find-pop panel" role="dialog" aria-label="Find in page">
+      <input autoFocus aria-label="Find text" placeholder="Find in page…" value={query} onChange={e => { setQuery(e.target.value); state.current.findAt = -1; findAt(e.target.value) }}
+        onKeyDown={e => { if (e.key === 'Enter') findAt(query, e.shiftKey ? -1 : 1) }} />
+      <span>{findHits}</span><Button label="Previous" onClick={() => findAt(query, -1)}>↑</Button><Button label="Next" onClick={() => findAt(query)}>↓</Button>
+      {overlay === 'replace' && <><input aria-label="Replacement" placeholder="Replace with…" value={replacement} onChange={e => setReplacement(e.target.value)} />
+        <button onClick={() => { const match = matches(query)[state.current.findAt]; if (match) { editor.commands.insertContentAt(match, replacement || ''); findAt(query) } }}>Replace</button></>}
+    </div>}
+    {overlay && !['search', 'newTab', 'feedback', 'find', 'replace'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
+      <section className="panel modal" role="dialog" aria-label={overlay}>
+        <div className="panel-title">{({ link: 'Add link', comment: 'Comment', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
+          <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
+        {overlay === 'link' && <><input autoFocus aria-label="Link address" placeholder="Paste a link…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
+        {overlay === 'comment' && <><textarea autoFocus aria-label="Comment" placeholder="Leave a comment…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, saveComment)} /><div className="panel-foot"><button className="filled" onClick={saveComment} disabled={!note.trim()}>Post <kbd>⌘ ↵</kbd></button></div></>}
+        {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
+        {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
+          <button onClick={() => doRun('reveal')}>Open local library in Finder</button><span>Ernest {version} · Local only</span></div>}
+        {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/') && !item.trashed).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
+        {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
+          {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
+        {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} title={label} key={label}
+          onClick={() => {
+            const chain = editor.chain().focus()
+            if (overlay === 'textColor') chain.setColor('var(--ink-' + i + ')').run()
+            else chain.toggleHighlight({ color: 'var(--tint-' + i + ')' }).run()
+            setOverlay('')
+          }}>{label}</button>)}</div>}
+        {overlay === 'history' && <div className="modal-options">{state.current.past.length ? <button onClick={() => { history(); setOverlay('') }}>Undo last change</button> : <span>No earlier changes.</span>}</div>}
+      </section>
+    </div>}
+  </div>
+}
+
+function Matched({ text, query }) {
+  const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1
+  return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>
+}
+function CommentCard({ item, update }) {
+  const [reply, setReply] = useState('')
+  function post() {
+    if (!reply.trim()) return
+    update({ replies: [...item.replies, reply.trim()] })
+    setReply('')
+  }
+  return <div className="comment-card" data-comment-card={item.id}>
+    <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label={item.resolved ? 'Reopen' : 'Resolve'} onClick={() => update({ resolved: !item.resolved })} /></div>
+    <div>{item.text}</div>
+    {item.replies.map((text, i) => <div className="comment-reply" key={i}>{text}</div>)}
+    {!item.resolved && <form onSubmit={e => { e.preventDefault(); post() }}><input aria-label="Reply" placeholder="Reply…" value={reply} onChange={e => setReply(e.target.value)} /><button aria-label="Post reply">↵</button></form>}
+  </div>
+}
+
+createRoot(document.getElementById('root')).render(<App />)

@@ -1,0 +1,224 @@
+import Foundation
+import Darwin
+
+public struct Page: Codable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let edited: Date
+    public let created: Date
+    public let todo: Bool
+    public let trashed: Bool
+}
+
+public enum LibraryError: LocalizedError {
+    case invalidPage, conflict
+    public var errorDescription: String? {
+        switch self {
+        case .invalidPage: "This page is no longer available."
+        case .conflict: "The page changed on disk. Reopen it before saving."
+        }
+    }
+}
+
+public struct Library {
+    public let root: URL
+    private let fm = FileManager.default
+
+    public init(root: URL) throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        guard let canonical = realpath(root.path, nil) else { throw CocoaError(.fileReadUnknown) }
+        defer { free(canonical) }
+        self.root = URL(fileURLWithPath: String(cString: canonical), isDirectory: true)
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        for folder in (try? fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)) ?? [] {
+            if let stamp = Double(folder.lastPathComponent), Date(timeIntervalSince1970: stamp) < cutoff {
+                try fm.removeItem(at: folder)
+            }
+        }
+    }
+
+    private var trash: URL { root.appendingPathComponent(".trash", isDirectory: true) }
+
+    public func url(_ id: String) throws -> URL {
+        let parts = id.split(separator: "/", omittingEmptySubsequences: false)
+        guard id.lowercased().hasSuffix(".md"), !id.contains("\0"), parts.enumerated().allSatisfy({ index, part in
+            !part.isEmpty && (!part.hasPrefix(".") || (index == 0 && part == ".trash"))
+        }) else { throw LibraryError.invalidPage }
+        let path = root.appendingPathComponent(id)
+        var current = path
+        while current.path != root.path {
+            if let resolved = realpath(current.path, nil) {
+                defer { free(resolved) }
+                guard String(cString: resolved).hasPrefix(root.path + "/") else { throw LibraryError.invalidPage }
+                break
+            }
+            current.deleteLastPathComponent()
+        }
+        return path
+    }
+
+    private func sidecar(_ file: URL) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).ernest.json")
+    }
+
+    private func canvasFile(_ file: URL, _ key: String) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).canvas-\(key).json")
+    }
+
+    private func metadata(_ file: URL) -> [String: Any] {
+        guard let data = try? Data(contentsOf: sidecar(file)),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return value
+    }
+
+    private func saveMetadata(_ data: [String: Any], _ file: URL) throws {
+        try JSONSerialization.data(withJSONObject: data, options: [.sortedKeys]).write(to: sidecar(file), options: .atomic)
+    }
+
+    public func pages() -> [Page] {
+        func scan(_ folder: URL, isTrash: Bool) -> [Page] {
+            let keys: [URLResourceKey] = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
+            guard let files = fm.enumerator(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)
+            else { return [] }
+            return files.compactMap { item in
+                guard let file = item as? URL, file.pathExtension.lowercased() == "md",
+                      let properties = try? file.resourceValues(forKeys: Set(keys)),
+                      properties.isRegularFile == true else { return nil }
+                return Page(id: String(file.path.dropFirst(root.path.count + 1)),
+                            title: file.deletingPathExtension().lastPathComponent,
+                            edited: properties.contentModificationDate ?? .distantPast,
+                            created: properties.creationDate ?? .distantPast,
+                            todo: metadata(file)["todo"] as? Bool ?? false, trashed: isTrash)
+            }
+        }
+        return (scan(root, isTrash: false) + scan(trash, isTrash: true))
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    @discardableResult
+    public func create(title: String = "Untitled", parent: String? = nil, markdown: String = "") throws -> String {
+        let directory = try parent.map { try url($0).deletingPathExtension() } ?? root
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = availableFile(in: directory, title: clean(title))
+        try Data(markdown.utf8).write(to: file, options: [.atomic])
+        return String(file.path.dropFirst(root.path.count + 1))
+    }
+
+    public func read(_ id: String) throws -> [String: Any] {
+        let file = try url(id)
+        var result = metadata(file)
+        var canvases = [String: Any]()
+        for key in result["canvasIDs"] as? [String] ?? [] where UUID(uuidString: key) != nil {
+            if let bytes = try? Data(contentsOf: canvasFile(file, key)),
+               let data = try? JSONSerialization.jsonObject(with: bytes) { canvases[key] = data }
+        }
+        result["id"] = id
+        result["markdown"] = try String(contentsOf: file, encoding: .utf8)
+        result["canvases"] = canvases
+        return result
+    }
+
+    public func save(_ id: String, markdown: String, previous: String?, sidecars: [String: Any]) throws {
+        let file = try url(id)
+        let onDisk = try String(contentsOf: file, encoding: .utf8)
+        if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
+        var value = metadata(file)
+        for key in ["comments", "marks", "undo", "redo"] where sidecars[key] != nil {
+            value[key] = sidecars[key]
+        }
+        if let canvases = sidecars["canvases"] as? [String: Any] {
+            let keys = canvases.keys.filter { UUID(uuidString: $0) != nil }.sorted()
+            for key in keys {
+                try JSONSerialization.data(withJSONObject: canvases[key] as Any).write(to: canvasFile(file, key), options: .atomic)
+            }
+            value["canvasIDs"] = keys
+        }
+        try saveMetadata(value, file)
+        if markdown != onDisk { try Data(markdown.utf8).write(to: file, options: .atomic) }
+    }
+
+    public func setTodo(_ id: String, _ todo: Bool) throws {
+        let file = try url(id)
+        var value = metadata(file)
+        value["todo"] = todo
+        try saveMetadata(value, file)
+    }
+
+    public func checkTask(_ id: String, line: Int) throws {
+        let file = try url(id)
+        var lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+        guard lines.indices.contains(line),
+              let range = lines[line].range(of: #"^\s*[-+*] \[ \]"#, options: .regularExpression),
+              let checkbox = lines[line].range(of: "[ ]", range: range) else { return }
+        lines[line].replaceSubrange(checkbox, with: "[x]")
+        try Data(lines.joined(separator: "\n").utf8).write(to: file, options: .atomic)
+    }
+
+    public func rename(_ id: String, title: String) throws -> String {
+        let file = try url(id)
+        let title = clean(title)
+        if file.deletingPathExtension().lastPathComponent == title { return id }
+        return try move(file, to: availableFile(in: file.deletingLastPathComponent(), title: title))
+    }
+
+    public func remove(_ id: String) throws -> String {
+        let file = try url(id)
+        let bucket = trash.appendingPathComponent(String(Date().timeIntervalSince1970))
+        let target = bucket.appendingPathComponent(id)
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return try move(file, to: target)
+    }
+
+    public func restore(_ id: String) throws -> String {
+        let file = try url(id)
+        let parts = id.split(separator: "/")
+        guard parts.count >= 3, parts[0] == ".trash" else { throw LibraryError.invalidPage }
+        let original = try url(parts.dropFirst(2).joined(separator: "/"))
+        let folder = original.deletingLastPathComponent()
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try move(file, to: availableFile(in: folder, title: original.deletingPathExtension().lastPathComponent))
+    }
+
+    public func feedback(_ note: String, page: String?, version: String) throws -> String {
+        let folder = root.appendingPathComponent("feedback", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        let content = "---\ncreated: \(ISO8601DateFormatter().string(from: .now))\nversion: \(version)\npage: \(page ?? "")\nstatus: open\n---\n\n\(note)\n"
+        try Data(content.utf8).write(to: folder.appendingPathComponent(id + ".md"), options: .atomic)
+        return id
+    }
+
+    private func clean(_ title: String) -> String {
+        let safe = title.components(separatedBy: CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:\\") )).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        return safe.isEmpty ? "Untitled" : String(safe.prefix(60))
+    }
+
+    private func availableFile(in directory: URL, title: String) -> URL {
+        var file = directory.appendingPathComponent(title + ".md")
+        var index = 2
+        while fm.fileExists(atPath: file.path) || fm.fileExists(atPath: file.deletingPathExtension().path) {
+            file = directory.appendingPathComponent("\(title) \(index).md")
+            index += 1
+        }
+        return file
+    }
+
+    private func move(_ file: URL, to target: URL) throws -> String {
+        let data = metadata(file)
+        var completed: [(from: URL, to: URL)] = []
+        let files = [(file, target), (sidecar(file), sidecar(target)), (file.deletingPathExtension(), target.deletingPathExtension())]
+            + (data["canvasIDs"] as? [String] ?? []).filter { UUID(uuidString: $0) != nil }
+                .map { (canvasFile(file, $0), canvasFile(target, $0)) }
+        do {
+            for (from, to) in files where fm.fileExists(atPath: from.path) {
+                try fm.moveItem(at: from, to: to)
+                completed.append((from, to))
+            }
+        } catch {
+            for (from, to) in completed.reversed() { try? fm.moveItem(at: to, to: from) }
+            throw error
+        }
+        return String(target.path.dropFirst(root.path.count + 1))
+    }
+}

@@ -3,3 +3,4 @@ dist/
 node_modules/
 web-dist/
 .DS_Store
+Web/assets/*.woff2

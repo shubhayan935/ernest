@@ -1,0 +1,7 @@
+# Changelog
+
+## 0.1.0
+
+- Write and organize Markdown pages offline, with comments, checklists, and canvases.
+- Find writing and commands with the local search palette.
+- Keep a TODO list in the Mac menu bar and leave private feedback from the flag.

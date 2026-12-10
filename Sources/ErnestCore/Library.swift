@@ -193,22 +193,33 @@ public struct Library {
     }
 
     @discardableResult
-    public func remove(_ id: String) throws -> [URL] {
+    public func remove(_ id: String) throws -> URL? {
         let file = try url(id)
         guard fm.fileExists(atPath: file.path) else { throw LibraryError.invalidPage }
+        let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: file, create: true)
+        let bundle = staging.appendingPathComponent(file.deletingPathExtension().lastPathComponent, isDirectory: true)
+        var retainStaging = false
+        defer { if !retainStaging { try? fm.removeItem(at: staging) } }
+        try fm.createDirectory(at: bundle, withIntermediateDirectories: false)
         var completed: [(from: URL, to: URL)] = []
         do {
             for item in [file, sidecar(file), file.deletingPathExtension()] + canvasFiles(for: file)
                 where fm.fileExists(atPath: item.path) {
-                var destination: NSURL?
-                try fm.trashItem(at: item, resultingItemURL: &destination)
-                if let destination { completed.append((item, destination as URL)) }
+                let destination = bundle.appendingPathComponent(item.lastPathComponent)
+                try fm.moveItem(at: item, to: destination)
+                completed.append((item, destination))
             }
+            var destination: NSURL?
+            try fm.trashItem(at: bundle, resultingItemURL: &destination)
+            return destination as URL?
         } catch {
-            for (from, to) in completed.reversed() { try? fm.moveItem(at: to, to: from) }
+            for (from, to) in completed.reversed() {
+                do { try fm.moveItem(at: to, to: from) }
+                catch { retainStaging = true }
+            }
             throw error
         }
-        return completed.map(\.to)
     }
 
     public func feedback(_ note: String, page: String?, version: String) throws -> String {

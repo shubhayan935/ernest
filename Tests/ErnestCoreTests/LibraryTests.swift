@@ -103,15 +103,15 @@ import Testing
     let renamed = try library.rename(id, title: "Essay")
     #expect(!library.pages().contains { $0.id == child })
     #expect(library.pages().contains { $0.id == "Essay/Child.md" })
-    let deleted = try library.remove(renamed)
+    let deleted = try #require(try library.remove(renamed))
     let originalPaths = ["Essay.md", ".Essay.md.ernest.json", "Essay", ".Essay.md.canvas-\(canvas).json"]
-    defer { for item in deleted { try? FileManager.default.removeItem(at: item) } }
-    try #require(deleted.count == originalPaths.count)
+    defer { try? FileManager.default.removeItem(at: deleted) }
+    #expect(deleted.lastPathComponent.hasPrefix("Essay"))
+    #expect(!deleted.path.hasPrefix(library.root.path + "/"))
+    #expect(Set(try FileManager.default.contentsOfDirectory(atPath: deleted.path)) == Set(originalPaths))
     #expect(library.pages().isEmpty)
-    for (destination, path) in zip(deleted, originalPaths) {
-        #expect(!destination.path.hasPrefix(library.root.path + "/"))
-        #expect(FileManager.default.fileExists(atPath: destination.path))
-        try FileManager.default.moveItem(at: destination, to: library.root.appendingPathComponent(path))
+    for path in originalPaths {
+        try FileManager.default.moveItem(at: deleted.appendingPathComponent(path), to: library.root.appendingPathComponent(path))
     }
     let restored = renamed
     #expect(try library.read("Essay/Child.md")["markdown"] as? String == "Nested")

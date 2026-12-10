@@ -4,11 +4,10 @@ import WebKit
 import UniformTypeIdentifiers
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate {
+final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
     private var index: SearchIndex!
-    private var windows: [NSWindow] = []
-    private var pageWindows: [String: NSWindow] = [:]
+    private var window: NSWindow?
     private var statusItem: NSStatusItem?
     private var todoPage: String?
     private var hints: [String: Hint] = [:]
@@ -31,16 +30,21 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             return
         }
         installMenus()
-        newWindow()
+        showWindow()
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { newWindow() }
-        return true
+        showWindow()
+        return false
     }
 
-    @objc private func newWindow() {
+    private func showWindow() {
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "ernest")
         let web = WKWebView(frame: .zero, configuration: configuration)
@@ -60,21 +64,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         window.isMovableByWindowBackground = false
         window.minSize = NSSize(width: 560, height: 430)
         window.isReleasedWhenClosed = false
-        window.delegate = self
+        window.tabbingMode = .disallowed
         window.contentView = web
         window.center()
-        windows.append(window)
+        self.window = window
         let html = Bundle.main.url(forResource: "index", withExtension: "html")
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("web-dist/index.html")
         web.loadFileURL(html, allowingReadAccessTo: html.deletingLastPathComponent())
         window.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        (window.contentView as? WKWebView)?.configuration.userContentController.removeScriptMessageHandler(forName: "ernest")
-        windows.removeAll { $0 === window }
-        pageWindows = pageWindows.filter { $0.value !== window }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -147,24 +144,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         switch action {
         case "bootstrap":
             return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
-                    "openElsewhere": pageWindows.compactMap { $0.value === web.window ? nil : $0.key },
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
                         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""]
         case "pages": return encoded(library.pages())
-        case "openPage":
-            guard let window = web.window else { throw LibraryError.invalidPage }
-            if let owner = pageWindows[page], owner !== window {
-                owner.makeKeyAndOrderFront(nil)
-                if let target = owner.contentView as? WKWebView { send("focusPage", page, to: target) }
-                return NSNull()
-            }
-            let value = try library.read(page)
-            pageWindows[page] = window
-            return value
-        case "releasePage":
-            if pageWindows[page] === web.window { pageWindows.removeValue(forKey: page) }
+        case "openPage": return try library.read(page)
         case "save":
-            guard pageWindows[page] === web.window else { throw LibraryError.invalidPage }
             let annotations = try library.save(page, markdown: text, previous: params["previous"] as? String, sidecars: params)
             indexedAt[page] = nil
             if page == todoPage { rebuildStatus() }
@@ -172,21 +156,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
             let target = try library.rename(page, title: text)
-            for (id, owner) in pageWindows where id == page || id.hasPrefix(String(page.dropLast(3)) + "/") {
-                let next = id == page ? target : String(target.dropLast(3)) + id.dropFirst(page.count - 3)
-                pageWindows.removeValue(forKey: id)
-                pageWindows[next] = owner
-                if id != page, let view = owner.contentView as? WKWebView { send("renamePage", ["id": id, "next": next], to: view) }
-            }
             if todoPage == page { todoPage = target; rebuildStatus() }
             index.rebuild(library)
             return target
         case "trash":
             let target = try library.remove(page)
-            for (id, owner) in pageWindows where id == page || id.hasPrefix(String(page.dropLast(3)) + "/") {
-                pageWindows.removeValue(forKey: id)
-                if owner !== web.window, let view = owner.contentView as? WKWebView { send("removePage", id, to: view) }
-            }
             if todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true { todoPage = nil; rebuildStatus() }
             index.rebuild(library)
             return target
@@ -250,7 +224,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "copy": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
         case "closeWindow": web.window?.performClose(nil)
-        case "newWindow": newWindow()
         case "reveal": NSWorkspace.shared.open(library.root)
         case "openURL":
             if let url = URL(string: text), ["https", "http", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
@@ -284,15 +257,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         do {
             try library.checkTask(todoPage, line: sender.tag)
             rebuildStatus()
-            for window in windows {
-                if let web = window.contentView as? WKWebView { send("remoteChange", todoPage, to: web) }
-            }
+            if let web = window?.contentView as? WKWebView { send("remoteChange", todoPage, to: web) }
         } catch { NSAlert(error: error).runModal() }
     }
 
     @objc private func menuCommand(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String,
-              let web = (NSApp.keyWindow ?? windows.last)?.contentView as? WKWebView else { return }
+              let web = window?.contentView as? WKWebView else { return }
+        if command == "newPage" { showWindow() }
         send("command", command, to: web)
     }
 
@@ -321,7 +293,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Ernest", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add([("New Page", "n", "newPage", cmd), ("New Sub-page", "n", "newChild", shift),
-             ("New Window", "n", "newWindow", option), ("New Tab", "t", "newTab", cmd),
+             ("New Tab", "t", "newTab", cmd),
              ("Close Tab", "w", "closeTab", cmd), ("Reopen Closed Tab", "t", "reopenTab", shift),
              ("Close Window", "w", "closeWindow", shift), ("Import Markdown…", "", "import", cmd),
              ("Export…", "e", "export", shift), ("Print…", "p", "print", cmd)],

@@ -61,6 +61,7 @@ function App() {
   const editor = useEditor({
     extensions,
     content: '',
+    editable: false,
     editorProps: {
       attributes: { spellcheck: 'true', 'aria-label': 'Page body' },
       handleKeyDown(view, event) { return app.current.editorKey?.(view, event) ?? false },
@@ -200,13 +201,8 @@ function App() {
     if (!id || !editor) return
     const session = state.current
     const request = ++session.opening
-    session.openingPage = id
     const doc = await send('openPage', { id })
-    if (!doc) return false
-    if (request !== session.opening) {
-      if (session.openingPage !== id && session.id !== id && !session.tabs?.includes(id)) await send('releasePage', { id })
-      return false
-    }
+    if (request !== session.opening) return
     const old = session.id
     const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
     session.id = id
@@ -217,13 +213,13 @@ function App() {
     session.editAt = 0
     setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null); showCrumbs(false)
     apply(value)
+    if (!editor.isEditable) editor.setEditable(true, false)
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
     if (!options.reload) {
       const list = session.tabs ?? []
       const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
         list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
       assignTabs(next)
-      if (old && !next.includes(old)) send('releasePage', { id: old }).catch(() => {})
       if (!options.navigate && session.trail[session.trailIndex] !== id) {
         session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
         session.trailIndex = session.trail.length - 1
@@ -236,7 +232,6 @@ function App() {
       editor.commands.focus('start')
     }
     if (options.passage) findAt(options.passage)
-    return true
   }
   function assignTabs(next) {
     state.current.tabs = next
@@ -273,7 +268,6 @@ function App() {
       await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
     }
     assignTabs(remaining)
-    await send('releasePage', { id })
   }
   async function toggleTodo() {
     if (!page) return
@@ -392,7 +386,7 @@ function App() {
       case 'newPage': await create(); break
       case 'newChild': await create(active || null); break
       case 'newTab': setQuery(''); setOverlay('newTab'); break
-      case 'newWindow': case 'closeWindow': await send(action); break
+      case 'closeWindow': await send(action); break
       case 'closeTab': await closeTab(); break
       case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
       case 'nextTab': case 'previousTab': await open(tabs[(tabs.indexOf(active) + tabs.length + (action === 'nextTab' ? 1 : -1)) % tabs.length], { newTab: true }); break
@@ -475,8 +469,11 @@ function App() {
         const all = await refresh()
         const next = remaining.at(-1) ?? all.find(el => !el.trashed && !el.id.startsWith('feedback/'))?.id
         state.current.id = ''
+        setActive('')
+        editor.setEditable(false, false)
         assignTabs(remaining)
-        if (!next || !await open(next, { newTab: true })) await create()
+        if (next) await open(next, { newTab: true })
+        else await create()
         break
       }
       case 'import': { const ids = await send('import'); await refresh(); if (ids.length) await open(ids[0], { newTab: true }); break }
@@ -540,53 +537,24 @@ function App() {
 
   app.current = { edit, inspect, editorKey, addImage, send, open }
   const callbacks = useRef({})
-  callbacks.current = { doRun, open, refresh }
+  callbacks.current = { doRun, open }
   useEffect(() => {
     if (!editor) return
     send('bootstrap').then(async data => {
       setVersion(data.version); setPages(data.pages)
-      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/') && !data.openElsewhere.includes(page.id))
+      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
       const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? available.sort(byRecent)[0]?.id
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
     const reload = e => { if (e.detail === state.current.id) callbacks.current.open(e.detail, { reload: true }).catch(() => {}) }
-    const focusPage = e => {
-      if (e.detail !== state.current.id) callbacks.current.open(e.detail, { newTab: true }).catch(() => {})
-    }
-    const renamePage = e => {
-      const { id, next } = e.detail
-      const session = state.current
-      const replace = item => item === id ? next : item
-      if (session.id === id) { session.id = next; setActive(next); setTitle(names(next).at(-1)) }
-      session.trail = session.trail.map(replace)
-      assignTabs((session.tabs ?? []).map(replace))
-      callbacks.current.refresh().catch(() => {})
-    }
-    const removePage = async e => {
-      const session = state.current
-      const remaining = (session.tabs ?? []).filter(id => id !== e.detail)
-      assignTabs(remaining)
-      if (session.id === e.detail) {
-        session.id = ''
-        if (remaining.length) await callbacks.current.open(remaining.at(-1), { newTab: true }).catch(() => {})
-        else await send('closeWindow').catch(() => {})
-      }
-      await callbacks.current.refresh().catch(() => {})
-    }
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
     window.addEventListener('ernest-reload', reload)
-    window.addEventListener('ernest-focus-page', focusPage)
-    window.addEventListener('ernest-rename-page', renamePage)
-    window.addEventListener('ernest-remove-page', removePage)
     editor.on('canvasUpdate', canvas)
     return () => {
       window.removeEventListener('ernest-command', command)
       window.removeEventListener('ernest-reload', reload)
-      window.removeEventListener('ernest-focus-page', focusPage)
-      window.removeEventListener('ernest-rename-page', renamePage)
-      window.removeEventListener('ernest-remove-page', removePage)
       editor.off('canvasUpdate', canvas)
     }
   }, [editor])
@@ -763,7 +731,7 @@ function App() {
             </nav>}
             {!focus && <div className="page-symbol"><Icon name="page" size={25} /></div>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
-              value={title} onChange={event => setTitle(event.target.value)}
+              value={title} disabled={!active} onChange={event => setTitle(event.target.value)}
               onBlur={() => rename().catch(() => {})}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
             />

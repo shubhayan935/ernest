@@ -12,6 +12,22 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function isPageOrChild(id, page) {
+  return id === page || id.startsWith(page.slice(0, -3) + '/')
+}
+
+export function menuPosition({ x, y }, width, height, viewportWidth, viewportHeight) {
+  const inset = 8
+  const place = (anchor, size, viewport) =>
+    Math.max(inset, Math.min(viewport - size - inset, anchor + size <= viewport - inset ? anchor : anchor - size))
+  const left = place(x, width, viewportWidth)
+  const top = place(y, height, viewportHeight)
+  return {
+    left, top,
+    origin: Math.max(0, Math.min(x - left, width)) + 'px ' + Math.max(0, Math.min(y - top, height)) + 'px',
+  }
+}
+
 export function deleteCanvasSelection(nodes, edges) {
   const selected = new Set(nodes.filter(node => node.selected).map(node => node.id))
   return {

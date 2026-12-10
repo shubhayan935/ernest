@@ -3,6 +3,13 @@ import ErnestCore
 import WebKit
 import UniformTypeIdentifiers
 
+private final class ErnestWebView: WKWebView {
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        menu.removeAllItems()
+        super.willOpenMenu(menu, with: event)
+    }
+}
+
 @MainActor
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
@@ -87,7 +94,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "ernest")
-        let web = WKWebView(frame: .zero, configuration: configuration)
+        let web = ErnestWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         if #available(macOS 13.3, *) {
@@ -262,6 +269,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "fullscreen": web.window?.toggleFullScreen(nil)
         case "copy": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
+        case "editCommand":
+            switch text {
+            case "cut": NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
+            case "copy": NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            case "paste": NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            default: break
+            }
         case "closeWindow": web.window?.performClose(nil)
         case "reveal": NSWorkspace.shared.open(library.root)
         case "openURL":

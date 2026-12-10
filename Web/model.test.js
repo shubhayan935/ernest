@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deleteCanvasSelection, layoutCanvas, parentOf, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, menuPosition, parentOf, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -10,6 +10,17 @@ test('bracket hints are separate from search words', () => {
 test('a nested document points to its parent page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
+})
+
+test('deleting a page affects its own tabs and descendants, not similar names', () => {
+  const tabs = ['Draft.md', 'Draft/Part.md', 'Draft/Part/Notes.md', 'Drafts.md', 'Drafts/Part.md']
+  assert.deepEqual(tabs.filter(id => isPageOrChild(id, 'Draft.md')), tabs.slice(0, 3))
+})
+
+test('context menus open at the click and flip away from window edges', () => {
+  assert.deepEqual(menuPosition({ x: 50, y: 80 }, 170, 220, 560, 430), { left: 50, top: 80, origin: '0px 0px' })
+  assert.deepEqual(menuPosition({ x: 540, y: 400 }, 170, 220, 560, 430), { left: 370, top: 180, origin: '170px 220px' })
+  assert.deepEqual(menuPosition({ x: 1, y: 2 }, 170, 220, 560, 430), { left: 8, top: 8, origin: '0px 0px' })
 })
 
 test('canvas deletion removes selected boxes and their connections together', () => {

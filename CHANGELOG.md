@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar.
+- Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.
+
 ## 0.1.0
 
 - Write and organize Markdown pages offline, with comments, checklists, and canvases.

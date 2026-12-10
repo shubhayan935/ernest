@@ -735,13 +735,15 @@ function App() {
       e.preventDefault(); setQuery(splitSearch(query).query)
     }
   }
-  function previewTab(event, id) {
+  function previewTab(event) {
     const drag = tabDrag.current
     if (!drag) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
-    const { left, width } = event.currentTarget.getBoundingClientRect()
-    const next = reorderTabs(drag.order, drag.id, id, event.clientX > left + width / 2)
+    const slot = event.target.closest('.tab-slot')
+    if (!slot) return
+    const { left, width } = slot.getBoundingClientRect()
+    const next = reorderTabs(drag.order, drag.id, slot.dataset.page, event.clientX > left + width / 2)
     if (next === drag.order) return
     tabPositions.current ??= capturePositions(tabElements(), 'left')
     drag.order = next
@@ -807,14 +809,14 @@ function App() {
       <div className="window-space" />
       {!focus && <>
         <Button icon="sidebar" label="Sidebar" onClick={() => doRun('sidebar')} />
-        <div ref={tabStrip} className="tabs" aria-label="Tabs" onDrop={event => {
+        <div ref={tabStrip} className="tabs" aria-label="Tabs" onDragOver={previewTab} onDrop={event => {
           if (!tabDrag.current) return
           event.preventDefault()
           endTabDrag(true)
         }}>
           {(tabPreview ?? tabs).map(id => {
             const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
-            return <div key={id} data-page={id} className="tab-slot" onDragOver={event => previewTab(event, id)}>
+            return <div key={id} data-page={id} className="tab-slot">
               <div className={'tab' + (id === active ? ' active' : '') + (id === draggedTab ? ' dragging' : '')} draggable
                 onDragStart={event => {
                   event.dataTransfer.effectAllowed = 'move'

@@ -82,7 +82,7 @@ function Diagram({ value, change }) {
       </div>
     </div>
     <div className="diagram-flow" onDoubleClick={e => {
-      if (!e.target.closest('.react-flow__pane')) return
+      if (!e.target.classList.contains('react-flow__pane')) return
       add(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
     }}>
       <BoxFocus.Provider value={{ focusId, setFocusId }}>

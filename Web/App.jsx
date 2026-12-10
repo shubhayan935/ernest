@@ -292,12 +292,15 @@ function App() {
     session.loading = false
     count()
   }
+  function canUseHistory(redo = false) {
+    const session = state.current
+    return active !== whatsNewTab && Boolean(session.current && (redo ? session.future : session.past).length)
+  }
   function history(redo = false) {
-    if (active === whatsNewTab) return
+    if (!canUseHistory(redo)) return
     const session = state.current
     const from = redo ? session.future : session.past
     const to = redo ? session.past : session.future
-    if (!from.length || !session.current) return
     const canvasFocused = document.activeElement?.closest('.diagram')
     to.push(session.current)
     const value = from.pop()
@@ -1170,7 +1173,7 @@ function App() {
             else chain.toggleHighlight({ color: 'var(--tint-' + i + ')' }).run()
             setOverlay('')
           }}>{label}</button>)}</div>}
-        {overlay === 'history' && <div className="modal-options">{state.current.past.length ? <button onClick={() => { history(); setOverlay('') }}>Undo last change</button> : <span>No earlier changes.</span>}</div>}
+        {overlay === 'history' && <div className="modal-options">{canUseHistory() ? <button onClick={() => { history(); setOverlay('') }}>Undo last change</button> : <span>No earlier changes.</span>}</div>}
       </section>
     </div>}
     </div>

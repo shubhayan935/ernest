@@ -7,6 +7,7 @@ import { canAnchorComment } from './annotations'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
+import { noteKey } from './noteKeys'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
@@ -17,12 +18,6 @@ function Button({ icon, label, onClick, children, ...props }) {
 }
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
-function noteKey(event, commit) {
-  if (event.key === 'Enter' && !event.nativeEvent.isComposing && (event.metaKey || !event.shiftKey)) {
-    event.preventDefault()
-    commit()
-  }
-}
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
 const tabDragType = 'text/x-ernest-tab'

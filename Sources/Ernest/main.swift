@@ -23,6 +23,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private var indexedAt: [String: Date] = [:]
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
     private var updater = Updater()
+    private var whatsNewItem: NSMenuItem?
+    private var goBackItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bundle = Bundle.main
@@ -80,6 +82,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             sender.reply(toApplicationShouldTerminate: saved)
         }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        updater.cleanDownload()
     }
 
     private func restartForUpdate() {
@@ -230,9 +236,24 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "configureUpdates":
             if let window { updater.configure(in: window) }
             return NSNull()
+        case "configureUpdateCLI": updater.configureCLI(); return NSNull()
         case "installUpdate": updater.install(); return NSNull()
+        case "retryUpdate": updater.retry(); return NSNull()
+        case "updateRead":
+            updater.markRead()
+            refreshUpdateMenu()
+            return NSNull()
+        case "feedbackNotes":
+            return library.pages().filter { $0.id.hasPrefix("feedback/") }.compactMap { page -> [String: String]? in
+                guard let document = (try? library.read(page.id))?["markdown"] as? String,
+                      document.hasPrefix("---\n"), let body = document.range(of: "\n---\n") else { return nil }
+                return ["id": page.id, "text": document[body.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines),
+                        "date": ISO8601DateFormatter().string(from: page.created)]
+            }
         case "bootstrap":
             return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
+                    "installedUpdate": updater.installed as Any? ?? NSNull(), "updateUnread": updater.unread,
+                    "updateHistory": updater.history,
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
                         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""]
         case "pages": return encoded(library.pages())
@@ -372,6 +393,19 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         updater.check(manual: true)
     }
 
+    @objc private func goBackToPreviousBuild() {
+        showWindow()
+        if let window { updater.goBack(in: window) }
+    }
+
+    private func refreshUpdateMenu() {
+        let releaseVersion = updater.installed?["version"] as? String ?? version
+        whatsNewItem?.title = "What’s New in \(releaseVersion)" + (updater.unread ? "  •" : "")
+        let previous = updater.previousVersion
+        goBackItem?.title = previous.map { "Go Back to \($0)…" } ?? "Go Back to Previous…"
+        goBackItem?.isHidden = previous == nil
+    }
+
     private func installMenus() {
         let menu = NSMenu()
         NSApp.mainMenu = menu
@@ -394,7 +428,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         let app = section("Ernest")
         add([("Settings…", ",", "settings", cmd)], to: app)
+        add([("What’s New", "", "whatsNew", cmd)], to: app)
+        whatsNewItem = app.items.last
         app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        goBackItem = app.addItem(withTitle: "Go Back to Previous…", action: #selector(goBackToPreviousBuild), keyEquivalent: "")
+        goBackItem?.target = self
+        refreshUpdateMenu()
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Ernest", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add([("New Page", "n", "newPage", cmd), ("New Sub-page", "n", "newChild", shift),

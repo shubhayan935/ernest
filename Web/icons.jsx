@@ -8,7 +8,7 @@ const icons = {
   expand: 'arrows-arrow-up-right', comment: 'messaging-message-square', link: 'code-link',
   check: 'indicators-check', list: 'documents-clipboard-list', code: 'code-code',
   image: 'documents-file-image', moon: 'nature-moon', back: 'arrows-arrow-left',
-  checkbox: 'indicators-square-check',
+  checkbox: 'indicators-square-check', lock: 'security-lock',
 }
 
 export function Icon({ name, size = 16 }) {

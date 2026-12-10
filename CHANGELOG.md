@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Update Ernest in the app: see what’s new, click **Update**, and Ernest saves your edits and restarts on the new build.
+- Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.
 
 - Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
 - Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.

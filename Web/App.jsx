@@ -12,52 +12,16 @@ import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
+import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating, WhatsNew } from './UpdateUI'
+import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import './style.css'
 
 function Button({ icon, label, onClick, children, ...props }) {
   return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
 
-function UpdateToast() {
-  const [status, setStatus] = useState({ state: 'idle' })
-  const [dismissed, dismiss] = useState()
-  const key = status.build ?? status.state
-  useEffect(() => {
-    const receive = e => {
-      if (e.detail.manual) dismiss(undefined)
-      setStatus(e.detail)
-    }
-    window.addEventListener('ernest-update', receive)
-    native('updateStatus').then(setStatus).catch(() => {})
-    return () => window.removeEventListener('ernest-update', receive)
-  }, [])
-  if (status.state === 'idle' || key === dismissed) return null
-  const titles = {
-    setup: 'Set up updates', available: `${status.title} is available`, installing: 'Installing update…',
-    checking: 'Checking for updates…', current: 'Ernest is up to date', error: 'Couldn’t check for updates',
-  }
-  const busy = ['installing', 'checking'].includes(status.state)
-  return <section className="update-pop panel" aria-label="Ernest updates">
-    <div className="panel-title">
-      <span role="status">{titles[status.state]}</span>
-      {!busy && <Button icon="close" label="Dismiss update notice" onClick={() => dismiss(key)} />}
-    </div>
-    {status.notes?.length > 0 && <ul className="update-notes">{status.notes.map((note, index) => <li key={index}>
-      {/^feedback:/i.test(note) ? <><strong>From your feedback:</strong>{note.slice(9)}</> : note}
-    </li>)}</ul>}
-    {status.state === 'setup' && <p>Connect GitHub to download updates from Ernest’s private repository.</p>}
-    {status.state === 'installing' && <p>Ernest will save your edits and restart when the update is ready.</p>}
-    {status.message && <p role="alert">{status.message}</p>}
-    {status.state === 'setup' && <div className="panel-foot">
-      <button className="filled" onClick={() => native('configureUpdates').catch(() => {})}>Connect GitHub</button>
-    </div>}
-    {status.state === 'available' && <div className="panel-foot">
-      <button className="filled" onClick={() => native('installUpdate').catch(() => {})}>Update</button>
-    </div>}
-  </section>
-}
-
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
+const whatsNewTab = ':whats-new'
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
@@ -92,6 +56,15 @@ function App() {
   const [showComments, setShowComments] = useState(true)
   const [selectedComment, selectComment] = useState(null)
   const [version, setVersion] = useState('')
+  const [update, setUpdate] = useState({ state: 'idle' })
+  const [dismissedUpdate, dismissUpdate] = useState()
+  const [installedUpdate, setInstalledUpdate] = useState(null)
+  const [updateHistory, setUpdateHistory] = useState([])
+  const [settle, setSettle] = useState(false)
+  const [feedback, setFeedback] = useState([])
+  const [feedbackView, setFeedbackView] = useState('open')
+  const [typing, setTyping] = useState(false)
+  const typingTimer = useRef()
   const [pin, setPin] = useState('')
   const [overlay, setOverlay] = useState('')
   const [query, setQuery] = useState('')
@@ -123,6 +96,20 @@ function App() {
   const tooltip = useRef(null)
 
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
+  useEffect(() => {
+    let received = false
+    const receive = e => {
+      received = true
+      if (e.detail.manual) dismissUpdate(undefined)
+      setUpdate(e.detail)
+    }
+    window.addEventListener('ernest-update', receive)
+    native('updateStatus').then(status => { if (!received) setUpdate(status) }).catch(() => {})
+    return () => {
+      window.removeEventListener('ernest-update', receive)
+      clearTimeout(typingTimer.current)
+    }
+  }, [])
   useLayoutEffect(() => {
     if (overlay === 'feedback') feedbackInput.current?.focus({ preventScroll: true })
   }, [overlay])
@@ -322,6 +309,14 @@ function App() {
   async function open(id, options = {}) {
     if (!id || !editor) return
     const session = state.current
+    if (id === whatsNewTab) {
+      if (!options.restoring && !await flushForQuit()) return
+      if (!session.tabs?.includes(id)) assignTabs([id, ...(session.tabs ?? [])])
+      setActive(id)
+      setOverlay('')
+      send('updateRead').catch(() => {})
+      return
+    }
     const request = ++session.opening
     let doc
     while (request === session.opening) {
@@ -335,7 +330,7 @@ function App() {
     loadPage(id, doc)
     const list = session.tabs ?? []
     const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
-      list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
+      active !== whatsNewTab && list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
     assignTabs(next)
     if (!options.navigate && session.trail[session.trailIndex] !== id) {
       session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
@@ -384,6 +379,7 @@ function App() {
     tabPositions.current ??= capturePositions(tabElements(), 'left')
     state.current.tabs = next
     setTabs(next)
+    localStorage.setItem('openTabs', JSON.stringify(next.filter(id => id !== whatsNewTab)))
   }
   async function create(parent = null) {
     const id = await send('create', parent ? { parent } : {})
@@ -393,6 +389,7 @@ function App() {
   async function rename() {
     const session = state.current
     if (!session.renaming) {
+      if (active === whatsNewTab || !session.id) return
       const nextTitle = titleInput.current?.value ?? title
       if (names(session.id).at(-1) === nextTitle) return
       session.renaming = commitTitle(nextTitle.trim()).finally(() => { session.renaming = null })
@@ -490,8 +487,11 @@ function App() {
   }
   async function saveFeedback() {
     if (!note.trim()) return
-    await send('feedback', { text: note.trim(), page: active })
-    setOverlay(''); setNote(''); setNotice('Feedback saved'); await refresh()
+    await send('feedback', { text: note.trim(), page: state.current.id })
+    setOverlay(''); setNote(''); setNotice('Feedback saved'); await refreshFeedback(); await refresh()
+  }
+  async function refreshFeedback() {
+    setFeedback(await send('feedbackNotes') ?? [])
   }
   function setLink() {
     setNote(editor?.getAttributes('link').href ?? ''); setOverlay('link'); setSelection(null)
@@ -577,7 +577,7 @@ function App() {
     const chain = () => editor.chain().focus()
     switch (action) {
       case 'newPage': await create(); break
-      case 'newChild': await create(active || null); break
+      case 'newChild': await create(session.id || null); break
       case 'newTab': setQuery(''); setOverlay('newTab'); break
       case 'closeWindow': await persist(); await send(action); break
       case 'closeTab': await closeTab(); break
@@ -663,8 +663,9 @@ function App() {
       case 'exportPDF': await exportAs('pdf'); break
       case 'print': await send('print'); break
       case 'reveal': await send('reveal'); break
-      case 'feedback': setNote(''); setOverlay('feedback'); break
-      case 'feedbackList': await refresh(); setOverlay('feedbackList'); break
+      case 'feedback': case 'feedbackList':
+        setNote(''); setFeedbackView('open'); setOverlay('feedback'); await refreshFeedback(); break
+      case 'whatsNew': await open(whatsNewTab); break
       case 'textColor': case 'settings': case 'shortcuts': case 'history': setOverlay(action); break
       default: break
     }
@@ -724,9 +725,20 @@ function App() {
     if (!editor) return
     send('bootstrap').then(async data => {
       setVersion(data.version); setPages(data.pages)
+      setInstalledUpdate(data.installedUpdate)
+      setUpdateHistory(data.updateHistory ?? [])
+      refreshFeedback().catch(() => {})
       const available = data.pages.filter(page => !page.id.startsWith('feedback/'))
-      const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? available.sort(byRecent)[0]?.id
+      let saved
+      try { saved = JSON.parse(localStorage.getItem('openTabs')) } catch {}
+      const reopened = restoredTabs(saved, data.pages)
+      const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? reopened.at(-1) ?? available.sort(byRecent)[0]?.id
+      if (reopened.length) assignTabs(reopened)
       if (id) await open(id, { newTab: true })
+      if (data.installedUpdate && data.updateUnread) {
+        setSettle(true)
+        await open(whatsNewTab, { restoring: true })
+      }
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
@@ -931,11 +943,30 @@ function App() {
   const breadcrumb = path.slice(0, -1).map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
   const composingComment = overlay === 'comment'
   const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
-  const commentPane = composingComment || (!focus && showComments && comments.length > 0)
+  const showingWhatsNew = active === whatsNewTab
+  const commentPane = !showingWhatsNew && (composingComment || (!focus && showComments && comments.length > 0))
   const hint = splitSearch(query).hint
+  const updateKey = update.state === 'available' ? update.build : update.state
+  const delayed = dismissedUpdate === updateKey
+  const shipped = new Map()
+  for (const release of updateHistory) {
+    for (const item of releaseNotes(release.notes).feedback) {
+      if (!shipped.has(feedbackKey(item))) shipped.set(feedbackKey(item), release.version)
+    }
+  }
+  const shippedNotes = feedback.filter(item => shipped.has(feedbackKey(item.text)))
+  const openNotes = feedback.filter(item => !shipped.has(feedbackKey(item.text)))
+  const sendUpdate = action => send(action).catch(() => {})
+  const openFeedback = id => { setOverlay(''); open(id, { newTab: true }).catch(() => {}) }
+  const installing = update.state === 'installing'
 
   return <div ref={appRoot} className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} data-context-menu-open={menu ? '' : undefined}
-    onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+    onBeforeInputCapture={() => {
+      setTyping(true)
+      clearTimeout(typingTimer.current)
+      typingTimer.current = setTimeout(() => setTyping(false), 900)
+    }} onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+    <div className="update-app-content" inert={installing}>
     {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
     <header className="topbar" onDoubleClick={event => {
       if (!event.target.closest('button, .tab-slot, .sync')) send('titlebarDoubleClick').catch(() => {})
@@ -949,7 +980,8 @@ function App() {
           endTabDrag(true)
         }}>
           {(tabPreview ?? tabs).map(id => {
-            const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
+            const tabTitle = id === whatsNewTab ? 'What’s new in ' + (installedUpdate?.version ?? version)
+              : pages.find(item => item.id === id)?.title ?? names(id).at(-1)
             return <div key={id} data-page={id} data-tab-id={id} className="tab-slot">
               <div className={'tab' + (id === active ? ' active' : '') + (id === draggedTab ? ' dragging' : '')} draggable
                 onDragStart={event => {
@@ -966,7 +998,9 @@ function App() {
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
         <div className="topbar-status">
-          {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+          {!showingWhatsNew && comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+          {update.state === 'available' && (delayed || typing) && <Button className="icon-button update-badge" label="Update ready"
+            onClick={() => { dismissUpdate(undefined); setTyping(false) }}><UpdateLogo size={15} /><span /></Button>}
           <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
         </div>
       </>}
@@ -993,7 +1027,9 @@ function App() {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
       }}>
-        <div className="page-area">
+        {showingWhatsNew && <WhatsNew release={installedUpdate} version={version} animate={settle}
+          onSettled={() => setSettle(false)} feedback={feedback} />}
+        <div className="page-area" hidden={showingWhatsNew}>
           <article>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
@@ -1026,20 +1062,33 @@ function App() {
           </aside>}
         </div>
       </main>
-      {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
+      {!focus && !showingWhatsNew && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
       </div>
     </div>
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
+    <div className="update-anchor">
+      <UpdateToast status={update} version={version} hidden={delayed || focus || typing && update.state === 'available'}
+        dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} feedback={feedback} openFeedback={openFeedback} />
+    </div>
+    {!delayed && update.state === 'setup' && !focus && (!showingWhatsNew || update.manual) && <ConnectUpdates status={update} dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />}
     <div className="corner-panels">
-      <UpdateToast />
       <div className="feedback-slot" data-open={overlay === 'feedback'} inert={overlay !== 'feedback'}>
         <div className="feedback-clip">
           <div className="feedback-pop panel" role="dialog" aria-label="Feedback">
             <div className="panel-title"><Icon name="flag" /> Feedback <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
-            <textarea ref={feedbackInput} aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
-            <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
+            <div className="feedback-split" aria-label="Feedback status">
+              <button aria-pressed={feedbackView === 'open'} onClick={() => setFeedbackView('open')}>Open {openNotes.length}</button>
+              <button aria-pressed={feedbackView === 'shipped'} onClick={() => setFeedbackView('shipped')}>Shipped {shippedNotes.length}</button>
+            </div>
+            <div className="feedback-notes">{(feedbackView === 'open' ? openNotes : shippedNotes).map(item => <button key={item.id} onClick={() => openFeedback(item.id)}>
+              <span>{item.text}</span><small>{new Date(item.date).toLocaleDateString()}{feedbackView === 'shipped' && <Shipped version={shipped.get(feedbackKey(item.text))} />}</small>
+            </button>)}</div>
+            {feedbackView === 'open' && <>
+              <textarea ref={feedbackInput} aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
+              <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
+            </>}
           </div>
         </div>
       </div>
@@ -1097,7 +1146,7 @@ function App() {
     </div>}
     {overlay && !['search', 'newTab', 'feedback', 'find', 'replace', 'comment'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
       <section className="panel modal" role="dialog" aria-label={overlay}>
-        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
+        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
           <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
         {overlay === 'link' && <><input autoFocus aria-label="Hyperlink address" placeholder="Paste a URL…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
@@ -1106,7 +1155,6 @@ function App() {
           <button onClick={() => doRun('reveal')}>Open local library in Finder</button>
           <button onClick={() => { setOverlay(''); send('checkForUpdates').catch(() => {}) }}>Check for Updates…</button>
           <span>Ernest {version} · Local only</span></div>}
-        {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/')).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
           {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
         {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} aria-label={label} data-tooltip={label} key={label}
@@ -1119,6 +1167,8 @@ function App() {
         {overlay === 'history' && <div className="modal-options">{state.current.past.length ? <button onClick={() => { history(); setOverlay('') }}>Undo last change</button> : <span>No earlier changes.</span>}</div>}
       </section>
     </div>}
+    </div>
+    {installing && <Updating version={update.version} />}
   </div>
 }
 

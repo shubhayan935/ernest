@@ -6,7 +6,7 @@ import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { colors, parentOf, snapshot, splitSearch } from './model'
-import { Icon, Logo } from './icons'
+import { Icon } from './icons'
 import './style.css'
 
 function Button({ icon, label, onClick, children, ...props }) {
@@ -46,7 +46,6 @@ function App() {
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [trash, showTrash] = useState(false)
-  const [crumbs, showCrumbs] = useState(false)
   const [wordCount, setWordCount] = useState(0)
   const [findHits, setFindHits] = useState(0)
   const [replacement, setReplacement] = useState('')
@@ -262,7 +261,7 @@ function App() {
     session.past = restoreHistory ? doc.undo ?? [] : []
     session.future = restoreHistory ? doc.redo ?? [] : []
     session.editAt = 0
-    setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null); showCrumbs(false)
+    setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null)
     apply(value)
     if (!editor.isEditable) editor.setEditable(true, false)
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
@@ -715,7 +714,7 @@ function App() {
         <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ '--tree-depth': depth }}>
           {children && <button className="tree-caret" aria-label={collapsed.has(item.id) ? 'Expand' : 'Collapse'} aria-expanded={!collapsed.has(item.id)}
             onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
-          <button className="tree-page" title={item.title} onClick={() => open(item.id).catch(() => {})}><Icon name="page" /><span>{item.title}</span></button>
+          <button className="tree-page" title={item.title} aria-current={item.id === active ? 'page' : undefined} onClick={() => open(item.id).catch(() => {})}><Icon name={children ? 'folder' : 'page'} size={19} /><span>{item.title}</span></button>
         </div>
         {children && !collapsed.has(item.id) && tree(items, item.id, depth + 1)}
       </React.Fragment>
@@ -753,17 +752,16 @@ function App() {
     </header>
     <div className="workspace">
       {openSidebar && <aside className={'sidebar' + (peek && !sidebar ? ' peek' : '')} onMouseLeave={() => setPeek(false)}>
-        <div className="brand"><Logo /><span>Ernest</span></div>
-        <button className="side-action" onClick={() => { setQuery(''); setOverlay('search') }}><Icon name="search" /> Search</button>
+        <button className="side-action" onClick={() => { setQuery(''); setOverlay('search') }}><Icon name="search" size={19} /> Search</button>
         <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
-        {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (pin === item.id ? ' current' : '')} onClick={async () => {
+        {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
           try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-        }} title={item.title}><Icon name="check" /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned">In menu bar</span>}</button>)}
+        }} title={pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
         {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
         <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
         <div className="side-list">{tree(visible)}</div>
         <div className="side-bottom">
-          <button className="side-action" onClick={() => showTrash(!trash)}><Icon name="trash" /> Trash</button>
+          <button className="side-action" onClick={() => showTrash(!trash)}><Icon name="trash" size={19} /> Trash</button>
           {trash && <div className="trash-list">{pages.filter(item => item.trashed).map(item => <button className="side-action" key={item.id} onClick={async () => {
             try { const next = await send('restore', { id: item.id }); await refresh(); await open(next, { newTab: true }) } catch {}
           }} title={'Restore ' + item.title}><span className="side-title">{item.title}</span><span className="pinned">Restore</span></button>)}
@@ -778,14 +776,9 @@ function App() {
         <div className="page-area">
           <article>
             {!focus && <nav className="breadcrumbs" aria-label="Breadcrumbs">
-              {breadcrumb.length > 3 ? <>
-                <button onClick={() => open(breadcrumb[0].id).catch(() => {})}>{breadcrumb[0].name}</button><span aria-hidden="true">/</span>
-                <button aria-expanded={crumbs} onClick={() => showCrumbs(!crumbs)}>…</button><span aria-hidden="true">/</span>
-                {crumbs && <div className="crumb-menu">{breadcrumb.slice(1, -1).map(item => <button key={item.id} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>)}</div>}
-                <span aria-current="page">{title}</span>
-              </> : breadcrumb.map((item, i) => <React.Fragment key={item.id}>
-                {i > 0 && <span aria-hidden="true">/</span>}
-                {item.id === active ? <span aria-current="page">{title}</span> : <button onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
+              {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
+                {i > 0 && <span aria-hidden="true">{' / '}</span>}
+                {item.id === active ? <span aria-current="page">{title}</span> : <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
               </React.Fragment>)}
             </nav>}
             {!focus && <div className="page-symbol"><Icon name="page" size={25} /></div>}

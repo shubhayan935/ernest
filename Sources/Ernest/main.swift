@@ -101,6 +101,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         window.title = "Ernest"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        let toolbar = NSToolbar(identifier: "ErnestTitlebar")
+        toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
         window.isMovableByWindowBackground = false
         window.minSize = NSSize(width: 560, height: 430)
         window.isReleasedWhenClosed = false

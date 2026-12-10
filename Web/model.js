@@ -48,6 +48,21 @@ export function menuPosition({ x, y }, width, height, viewportWidth, viewportHei
   }
 }
 
+export function slashMenuPosition(start, caret, width, height, viewportWidth, viewportHeight) {
+  const inset = 12, gap = 8
+  const below = Math.max(inset, Math.max(start.bottom, caret.bottom) + gap)
+  const above = Math.min(viewportHeight - inset, Math.min(start.top, caret.top) - gap)
+  const belowSpace = viewportHeight - inset - below
+  const aboveSpace = above - inset
+  const openBelow = height <= belowSpace || (height > aboveSpace && belowSpace >= aboveSpace)
+  const maxHeight = Math.max(0, Math.min(height, openBelow ? belowSpace : aboveSpace))
+  return {
+    left: Math.max(inset, Math.min(start.left, viewportWidth - width - inset)),
+    top: openBelow ? below : above - maxHeight,
+    maxHeight,
+  }
+}
+
 export function reorderTabs(tabs, from, target, pastMiddle) {
   const start = tabs.indexOf(from), end = tabs.indexOf(target)
   if (start < 0 || end < 0 || start === end || pastMiddle !== (start < end)) return tabs

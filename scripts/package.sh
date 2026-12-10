@@ -15,7 +15,8 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ditto -c -k --keepParent "$app" dist/Ernest-update.zip
 checksum="$(shasum -a 256 dist/Ernest-update.zip)"
-printf '{"build":%s,"sha256":"%s"}\n' "${ERNEST_BUILD_NUMBER:-1}" "${checksum%% *}" > dist/Ernest-update.json
+size="$(stat -f %z dist/Ernest-update.zip)"
+printf '{"build":%s,"sha256":"%s","size":%s}\n' "${ERNEST_BUILD_NUMBER:-1}" "${checksum%% *}" "$size" > dist/Ernest-update.json
 mkdir -p "$staging"
 ditto "$app" "$staging/Ernest.app"
 ln -sfn /Applications "$staging/Applications"

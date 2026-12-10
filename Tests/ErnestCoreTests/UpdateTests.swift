@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import ErnestCore
 
@@ -11,10 +12,15 @@ import Testing
     #expect(update.title == "Ernest 0.1.0")
     #expect(update.publishedAt == "2026-12-10T02:14:00Z")
     #expect(update.archive.path.hasSuffix("/releases/assets/12"))
+    #expect(update.archiveSize == 3)
     #expect(update.notes == ["New thing", "Feedback: Better navigation"])
-    let archive = try await feed.download(update)
+    let progress = OSAllocatedUnfairLock(initialState: [Double]())
+    let archive = try await feed.download(update) { value in
+        progress.withLock { $0.append(value) }
+    }
     defer { try? FileManager.default.removeItem(at: archive) }
     #expect(try GitHubUpdateFeed.checksum(of: archive) == update.sha256)
+    #expect(progress.withLock { $0.last } == 1)
     #expect(try await feed.latest(after: 8) == nil)
     #expect(try await feed.latest(after: 9) == nil)
     let unauthorized = GitHubUpdateFeed(token: nil, session: URLSession(configuration: configuration))
@@ -90,7 +96,7 @@ private final class ReleaseFixture: URLProtocol {
             """##
         case ("11", "Bearer fixture", "application/octet-stream"):
             status = 200
-            body = #"{"build":8,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#
+            body = #"{"build":8,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","size":3}"#
         case ("12", "Bearer fixture", "application/octet-stream"):
             status = 200
             body = "abc"

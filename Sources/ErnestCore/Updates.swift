@@ -8,14 +8,17 @@ public struct AppUpdate: Sendable {
     public let notes: [String]
     public let archive: URL
     public let publishedAt: String?
+    public let archiveSize: Int64?
 
-    public init(build: Int, sha256: String, title: String, notes: [String], archive: URL, publishedAt: String? = nil) {
+    public init(build: Int, sha256: String, title: String, notes: [String], archive: URL, publishedAt: String? = nil,
+                archiveSize: Int64? = nil) {
         self.build = build
         self.sha256 = sha256
         self.title = title
         self.notes = notes
         self.archive = archive
         self.publishedAt = publishedAt
+        self.archiveSize = archiveSize
     }
 }
 
@@ -50,6 +53,7 @@ public struct GitHubUpdateFeed: UpdateFeed {
             let name: String
             let id: Int
             let label: String?
+            let size: Int64?
 
             var advertisedBuild: Int? {
                 guard let label, label.hasPrefix("Build ") else { return nil }
@@ -69,6 +73,7 @@ public struct GitHubUpdateFeed: UpdateFeed {
     struct Manifest: Decodable {
         let build: Int
         let sha256: String
+        var size: Int64? = nil
 
         var isValid: Bool {
             build > 0 && sha256.utf8.count == 64 && sha256.utf8.allSatisfy {
@@ -78,18 +83,15 @@ public struct GitHubUpdateFeed: UpdateFeed {
     }
 
     private final class TransferDelegate: NSObject, URLSessionDownloadDelegate {
+        let archiveSize: Int64?
         let progress: @Sendable (Double) -> Void
+        let completion: CheckedContinuation<URL, any Error>?
 
-        init(progress: @escaping @Sendable (Double) -> Void = { _ in }) {
+        init(archiveSize: Int64? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in },
+             completion: CheckedContinuation<URL, any Error>? = nil) {
+            self.archiveSize = archiveSize
             self.progress = progress
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-            guard totalBytesExpectedToWrite > 0 else { return }
-            progress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+            self.completion = completion
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -98,6 +100,31 @@ public struct GitHubUpdateFeed: UpdateFeed {
             var redirected = request
             redirected.setValue(nil, forHTTPHeaderField: "Authorization")
             completionHandler(redirected)
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+            guard let completion else { return }
+            do {
+                try GitHubUpdateFeed.validate(downloadTask.response)
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.moveItem(at: location, to: file)
+                completion.resume(returning: file)
+            } catch {
+                completion.resume(throwing: error)
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            guard let completion else { return }
+            session.finishTasksAndInvalidate()
+            if let error { completion.resume(throwing: error) }
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+            let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : archiveSize ?? 0
+            guard expected > 0 else { return }
+            progress(min(1, Double(totalBytesWritten) / Double(expected)))
         }
     }
 
@@ -135,7 +162,7 @@ public struct GitHubUpdateFeed: UpdateFeed {
             guard manifest.build > (newest?.build ?? build) else { continue }
             newest = AppUpdate(build: manifest.build, sha256: manifest.sha256, title: release.name ?? "Ernest",
                                notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id),
-                               publishedAt: release.published_at)
+                               publishedAt: release.published_at, archiveSize: manifest.size.flatMap { $0 > 0 ? $0 : nil } ?? archive.size)
         }
         guard highestMalformed <= (newest?.build ?? build) else { throw UpdateError.invalidRelease }
         return newest
@@ -145,12 +172,11 @@ public struct GitHubUpdateFeed: UpdateFeed {
         guard let id = Int(update.archive.lastPathComponent), assetURL(id) == update.archive else {
             throw UpdateError.invalidRelease
         }
-        let (file, response) = try await session.download(for: assetRequest(update.archive), delegate: TransferDelegate(progress: progress))
-        do { try validate(response) } catch {
-            try? FileManager.default.removeItem(at: file)
-            throw error
+        return try await withCheckedThrowingContinuation { completion in
+            let delegate = TransferDelegate(archiveSize: update.archiveSize, progress: progress, completion: completion)
+            let transfer = URLSession(configuration: session.configuration, delegate: delegate, delegateQueue: nil)
+            transfer.downloadTask(with: assetRequest(update.archive)).resume()
         }
-        return file
     }
 
     static func notes(from body: String) -> [String] {
@@ -202,11 +228,11 @@ public struct GitHubUpdateFeed: UpdateFeed {
 
     private func read(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request, delegate: TransferDelegate())
-        try validate(response)
+        try Self.validate(response)
         return data
     }
 
-    private func validate(_ response: URLResponse) throws {
+    private static func validate(_ response: URLResponse?) throws {
         guard let http = response as? HTTPURLResponse else { throw UpdateError.unavailable }
         switch http.statusCode {
         case 200: return

@@ -21,6 +21,24 @@ test('comment drafts cannot post when their mapped text becomes a code block', (
   editor.destroy()
 })
 
+test('comment draft anchoring follows the draft range instead of the editor caret', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Alpha beta' }] },
+      { type: 'codeBlock', content: [{ type: 'text', text: 'Gamma delta' }] },
+    ] },
+  })
+  const paragraph = { from: 1, to: 6 }
+  const code = { from: 13, to: 18 }
+  editor.commands.setTextSelection(code.from)
+  assert.equal(canAnchorComment(editor, paragraph), true)
+  editor.commands.setTextSelection(paragraph.from)
+  assert.equal(canAnchorComment(editor, code), false)
+  editor.destroy()
+})
+
 test('highlight and comment cover exactly the selected text after saving and reopening', () => {
   const text = "I started walking in the mornings because I couldn't think anywhere else. The streets were empty and the light was soft."
   const target = 'streets were empty'

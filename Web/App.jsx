@@ -5,7 +5,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
-import { colors, parentOf, snapshot, splitSearch } from './model'
+import { changedAnnotations, colors, parentOf, snapshot, splitSearch } from './model'
 import { Icon, Logo } from './icons'
 import './style.css'
 
@@ -128,7 +128,7 @@ function App() {
 
   function persist(track = false) {
     const session = state.current
-    if (!editor || session.loading || !session.id) return
+    if (!editor || session.loading || session.saveFailed || !session.id) return
     const value = snapshot(editor, session.comments, editor.storage.canvas.data)
     const old = session.current
     if (old && JSON.stringify(value) === JSON.stringify(old)) return
@@ -140,8 +140,12 @@ function App() {
     }
     session.current = value
     const previous = session.previous
-    session.previous = value.text
-    send('save', { id: session.id, ...value, previous, undo: session.past, redo: session.future }).catch(() => {})
+    const text = old?.text === value.text ? previous : value.text
+    session.previous = text
+    const id = session.id
+    const opening = session.opening
+    send('save', { id, text, previous, ...changedAnnotations(old, value), canvases: value.canvases, undo: session.past, redo: session.future })
+      .catch(() => { if (id === session.id && opening === session.opening) session.saveFailed = true })
     count()
   }
   function count() {
@@ -187,6 +191,7 @@ function App() {
     const value = { text: doc.markdown, comments: doc.comments ?? [], marks: doc.marks ?? [], canvases: doc.canvases ?? {} }
     session.id = id
     session.previous = doc.markdown
+    session.saveFailed = false
     session.past = doc.undo ?? []
     session.future = doc.redo ?? []
     session.editAt = 0

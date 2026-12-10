@@ -1,5 +1,25 @@
 import Foundation
 import Testing
+@Test func staleBodySaveDoesNotReplaceAnnotations() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let comments = [["id": "new-thread", "text": "Keep this"]]
+    let marks: [[String: Any]] = [["type": "comment", "from": 1, "to": 6]]
+    try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
+        "comments": comments, "marks": marks, "previousAnnotations": ["comments": [], "marks": []],
+    ])
+    try library.save(id, markdown: "Draft continued", previous: "Draft", sidecars: ["previousAnnotations": [:]])
+    #expect(try library.read(id)["comments"] as? [[String: String]] == comments)
+    #expect((try library.read(id)["marks"] as? [[String: Any]])?.first?["from"] as? Int == 1)
+    #expect(try library.read(id)["markdown"] as? String == "Draft continued")
+    #expect(throws: LibraryError.conflict) {
+        try library.save(id, markdown: "Draft continued", previous: "Draft continued", sidecars: [
+            "comments": [], "previousAnnotations": ["comments": []],
+        ])
+    }
+}
 @testable import ErnestCore
 
 @Test func pagesStayMarkdownAndMoveWithSidecars() throws {

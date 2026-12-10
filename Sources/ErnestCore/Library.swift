@@ -123,6 +123,13 @@ public struct Library {
         let onDisk = try String(contentsOf: file, encoding: .utf8)
         if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
         var value = metadata(file)
+        if let expected = sidecars["previousAnnotations"] as? [String: Any] {
+            for key in ["comments", "marks"] where sidecars[key] != nil {
+                let current = try JSONSerialization.data(withJSONObject: value[key] ?? [], options: [.sortedKeys])
+                let baseline = try JSONSerialization.data(withJSONObject: expected[key] ?? [], options: [.sortedKeys])
+                guard current == baseline else { throw LibraryError.conflict }
+            }
+        }
         for key in ["comments", "marks", "undo", "redo"] where sidecars[key] != nil {
             value[key] = sidecars[key]
         }

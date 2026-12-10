@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutCanvas, parentOf, splitSearch } from './model.js'
+import { changedAnnotations, layoutCanvas, parentOf, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -10,6 +10,13 @@ test('bracket hints are separate from search words', () => {
 test('a nested document points to the folder page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
+})
+
+test('body-only saves omit stale annotations but explicit removal records the previous value', () => {
+  const comments = [{ id: 'existing' }]
+  const before = { text: 'Draft', marks: [], comments }
+  assert.deepEqual(changedAnnotations(before, { ...before, text: 'Draft updated' }), { previousAnnotations: {} })
+  assert.deepEqual(changedAnnotations(before, { ...before, comments: [] }), { comments: [], previousAnnotations: { comments } })
 })
 
 test('diagram layout keeps boxes distinct and connected children to the right', () => {

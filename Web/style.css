@@ -76,8 +76,11 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .with-comments .page-area{max-width:calc(var(--writing-width) + 376px);display:grid;grid-template-columns:minmax(0,1fr) minmax(174px,218px);gap:27px}
 article{min-width:0}
 .breadcrumbs{display:flex;flex-wrap:wrap;align-items:center;margin-bottom:14px;color:var(--text2);font-size:14px}
-.breadcrumbs [aria-hidden]{white-space:pre}
-.breadcrumbs button{max-width:100%;overflow-wrap:anywhere;border-radius:4px;padding:0;color:inherit;text-align:left}
+.breadcrumb-item{display:flex;align-items:center;min-width:0;max-width:100%}
+.breadcrumb-item [aria-hidden]{white-space:pre;flex:none}
+.breadcrumb-item [data-tooltip]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.breadcrumbs button{border-radius:4px;padding:0;color:inherit;text-align:left}
+.breadcrumbs [aria-current=page]{color:var(--text);font-weight:600}
 .page-title{width:100%;font:700 42px/1.18 var(--serif);letter-spacing:-.025em;border:0;border-radius:0;background:none;padding:0;margin:0 0 21px;outline:none}
 .writing{font:400 var(--writing-size)/1.6 var(--serif);overflow-wrap:anywhere}
 .tiptap{outline:0;min-height:42vh}

@@ -9,7 +9,7 @@ import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
-import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
@@ -20,7 +20,6 @@ function Button({ icon, label, onClick, children, ...props }) {
   return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
 
-function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
@@ -946,8 +945,7 @@ function App() {
   }
 
   const openSidebar = !focus && (sidebar || peek)
-  const path = active ? names(active) : []
-  const breadcrumb = path.slice(0, -1).map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
+  const breadcrumb = pageBreadcrumbs(active, title)
   const composingComment = overlay === 'comment'
   const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
   const commentPane = composingComment || (!focus && showComments && comments.length > 0)
@@ -1036,10 +1034,12 @@ function App() {
         <div className="page-area">
           <article>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
-              {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
+              {breadcrumb.map((item, i) => <span className="breadcrumb-item" key={item.id}>
                 {i > 0 && <span aria-hidden="true">{' / '}</span>}
-                <button data-tooltip={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
-              </React.Fragment>)}
+                {item.id === active
+                  ? <span aria-current="page" data-tooltip={item.name}>{item.name}</span>
+                  : <button data-tooltip={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
+              </span>)}
             </nav>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
               value={title} disabled={!active} onChange={event => setTitle(event.target.value)}

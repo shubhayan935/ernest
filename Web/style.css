@@ -150,7 +150,6 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .feedback-pop textarea{max-height:max(82px,28dvh)}
 .update-app-content{display:contents}
 .update-app-content[inert]{visibility:hidden}
-.page-area[hidden]{display:none!important}
 .update-anchor{position:fixed;z-index:11;top:calc(var(--topbar-height) + 4px);right:18px;width:min(308px,calc(100vw - 36px));pointer-events:none}
 .update-pop.panel{display:flex;flex-direction:column;max-height:calc(100dvh - var(--topbar-height) - 60px);padding:14px;border-radius:12px;pointer-events:auto;transform-origin:top right;animation:update-in 200ms var(--ease);overflow:auto;transition:max-height 0s 180ms}
 .app:has(.feedback-slot[data-open=true]) .update-pop{max-height:calc(100dvh - var(--feedback-cap) - var(--topbar-height) - 64px);transition-delay:0s}
@@ -174,9 +173,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .update-logo circle{transform-box:fill-box;transform-origin:center}
 .update-logo[data-state=downloading] circle:not([data-filled=true]),.update-logo[data-state=error]{opacity:.23}
 .update-logo[data-state=installing] circle{animation:update-ripple 1.6s infinite;animation-delay:calc(var(--ring) * 110ms)}
-.update-logo[data-state=updated] circle{animation:update-settle calc(600ms - var(--ring) * 80ms) var(--ease) both;animation-delay:calc(var(--ring) * 80ms)}
 @keyframes update-ripple{0%,43%,100%{opacity:1;transform:scale(1)}20%{opacity:.4;transform:scale(.53)}}
-@keyframes update-settle{0%{opacity:.25;transform:scale(.45)}70%{transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
 @keyframes update-fade{50%{opacity:.55}}
 .update-restart{position:fixed;z-index:30;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px;padding:16px;background:var(--bg)}
 .update-restart h2{margin:0;font:500 22px var(--serif)}
@@ -191,14 +188,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .update-sheet fieldset label input{margin-left:auto;accent-color:var(--accent)}
 .update-sheet fieldset small{display:block;margin-top:2px;color:var(--text2)}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.whats-new{max-width:720px;margin:0 auto;padding:32px clamp(24px,8vw,56px)}
-.whats-new-version{color:var(--text2);font-size:12px;margin:14px 0 2px}
-.whats-new h1{font:700 30px var(--serif);margin:0 0 16px}
-.whats-new h2{font:500 16px var(--serif);margin:12px 0 8px}
-.whats-new ul{font:15px/1.6 var(--serif);padding-left:18px}
-.shipped-card{background:var(--sidebar);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:7px}
-.shipped-card>div,.feedback-notes small{display:flex;align-items:center;gap:6px;color:var(--text2);font-size:11px}
-.shipped-card blockquote{margin:6px 0 0;font:15px var(--serif);overflow-wrap:anywhere}
+.feedback-notes small{display:flex;align-items:center;gap:6px;color:var(--text2);font-size:11px}
 .shipped{display:inline-flex;align-items:center;gap:4px;margin-left:auto;padding:0 6px;height:18px;border-radius:4px;color:var(--status-green);background:color-mix(in srgb,var(--status-green) 12%,var(--bg));font:500 11px var(--ui);white-space:nowrap}
 .feedback-split{display:flex;justify-content:flex-end;gap:3px;margin-bottom:6px}
 .feedback-split button{font-size:11px;border-radius:4px;padding:4px 8px}
@@ -216,7 +206,6 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
   .update-pop.panel{animation:none;transition:none}
   .update-logo[data-state=installing] circle{animation:none}
   .update-logo[data-state=installing]{animation:update-fade 1.6s ease-in-out infinite}
-  .update-logo[data-state=updated] circle{animation:none}
 }
 @keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
 .find-pop{position:fixed;top:49px;right:16px;z-index:12;display:flex;align-items:center;gap:5px}.find-pop input{width:145px}

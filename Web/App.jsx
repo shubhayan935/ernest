@@ -12,7 +12,7 @@ import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
-import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating, WhatsNew } from './UpdateUI'
+import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import './style.css'
 
@@ -21,7 +21,6 @@ function Button({ icon, label, onClick, children, ...props }) {
 }
 
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
-const whatsNewTab = ':whats-new'
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
@@ -58,9 +57,8 @@ function App() {
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState({ state: 'idle' })
   const [dismissedUpdate, dismissUpdate] = useState()
-  const [installedUpdate, setInstalledUpdate] = useState(null)
+  const [installedNotice, setInstalledNotice] = useState(null)
   const [updateHistory, setUpdateHistory] = useState([])
-  const [settle, setSettle] = useState(false)
   const [feedback, setFeedback] = useState([])
   const [feedbackView, setFeedbackView] = useState('open')
   const [typing, setTyping] = useState(false)
@@ -100,7 +98,10 @@ function App() {
     let received = false
     const receive = e => {
       received = true
-      if (e.detail.manual) dismissUpdate(undefined)
+      if (e.detail.manual) {
+        dismissUpdate(undefined)
+        setInstalledNotice(null)
+      }
       setUpdate(e.detail)
     }
     window.addEventListener('ernest-update', receive)
@@ -294,7 +295,7 @@ function App() {
   }
   function canUseHistory(redo = false) {
     const session = state.current
-    return active !== whatsNewTab && Boolean(session.current && (redo ? session.future : session.past).length)
+    return Boolean(session.current && (redo ? session.future : session.past).length)
   }
   function history(redo = false) {
     if (!canUseHistory(redo)) return
@@ -313,14 +314,6 @@ function App() {
   async function open(id, options = {}) {
     if (!id || !editor) return
     const session = state.current
-    if (id === whatsNewTab) {
-      if (!options.restoring && !await flushForQuit()) return
-      if (!session.tabs?.includes(id)) assignTabs([...(session.tabs ?? []), id])
-      setActive(id)
-      setOverlay('')
-      send('updateRead').catch(() => {})
-      return
-    }
     const request = ++session.opening
     let doc
     while (request === session.opening) {
@@ -334,7 +327,7 @@ function App() {
     loadPage(id, doc)
     const list = session.tabs ?? []
     const next = list.includes(id) ? list : options.newTab || !old ? [...list, id] :
-      active !== whatsNewTab && list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
+      list.includes(old) ? list.map(item => item === old ? id : item) : [...list, id]
     assignTabs(next)
     if (!options.navigate && session.trail[session.trailIndex] !== id) {
       session.trail = [...session.trail.slice(0, session.trailIndex + 1), id]
@@ -383,7 +376,7 @@ function App() {
     tabPositions.current ??= capturePositions(tabElements(), 'left')
     state.current.tabs = next
     setTabs(next)
-    localStorage.setItem('openTabs', JSON.stringify(next.filter(id => id !== whatsNewTab)))
+    localStorage.setItem('openTabs', JSON.stringify(next))
   }
   async function create(parent = null) {
     const id = await send('create', parent ? { parent } : {})
@@ -393,7 +386,7 @@ function App() {
   async function rename() {
     const session = state.current
     if (!session.renaming) {
-      if (active === whatsNewTab || !session.id) return
+      if (!session.id) return
       const nextTitle = titleInput.current?.value ?? title
       if (names(session.id).at(-1) === nextTitle) return
       session.renaming = commitTitle(nextTitle.trim()).finally(() => { session.renaming = null })
@@ -429,9 +422,7 @@ function App() {
         await send('closeWindow')
         return
       }
-      const prior = state.current.id
-      const next = id === whatsNewTab && remaining.includes(prior) ? prior : remaining[Math.max(0, tabs.indexOf(id) - 1)]
-      await open(next, { newTab: true })
+      await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
     }
     assignTabs(remaining)
   }
@@ -671,7 +662,11 @@ function App() {
       case 'reveal': await send('reveal'); break
       case 'feedback': case 'feedbackList':
         setNote(''); setFeedbackView('open'); setOverlay('feedback'); await refreshFeedback(); break
-      case 'whatsNew': await open(whatsNewTab); break
+      case 'whatsNew': {
+        const release = await send('installedUpdateNotes')
+        setInstalledNotice({ ...release, state: 'installed', version: release?.version ?? version })
+        break
+      }
       case 'textColor': case 'settings': case 'shortcuts': case 'history': setOverlay(action); break
       default: break
     }
@@ -731,7 +726,6 @@ function App() {
     if (!editor) return
     send('bootstrap').then(async data => {
       setVersion(data.version); setPages(data.pages)
-      setInstalledUpdate(data.installedUpdate)
       setUpdateHistory(data.updateHistory ?? [])
       refreshFeedback().catch(() => {})
       const available = data.pages.filter(page => !page.id.startsWith('feedback/'))
@@ -741,10 +735,6 @@ function App() {
       const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? reopened.at(-1) ?? available.sort(byRecent)[0]?.id
       if (reopened.length) assignTabs(reopened)
       if (id) await open(id, { newTab: true })
-      if (data.installedUpdate && data.updateUnread) {
-        setSettle(true)
-        await open(whatsNewTab, { restoring: true })
-      }
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
@@ -950,8 +940,7 @@ function App() {
   const breadcrumb = path.slice(0, -1).map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
   const composingComment = overlay === 'comment'
   const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
-  const showingWhatsNew = active === whatsNewTab
-  const commentPane = !showingWhatsNew && (composingComment || (!focus && showComments && comments.length > 0))
+  const commentPane = composingComment || (!focus && showComments && comments.length > 0)
   const hint = splitSearch(query).hint
   const updateKey = update.state === 'available' ? update.build : update.state
   const delayed = dismissedUpdate === updateKey
@@ -988,8 +977,7 @@ function App() {
           endTabDrag(true)
         }}>
           {(tabPreview ?? tabs).map(id => {
-            const tabTitle = id === whatsNewTab ? 'What’s new in ' + (installedUpdate?.version ?? version)
-              : pages.find(item => item.id === id)?.title ?? names(id).at(-1)
+            const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
             return <div key={id} data-page={id} data-tab-id={id} className="tab-slot">
               <div className={'tab' + (id === active ? ' active' : '') + (id === draggedTab ? ' dragging' : '')} draggable
                 onDragStart={event => {
@@ -1006,7 +994,7 @@ function App() {
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
         <div className="topbar-status">
-          {!showingWhatsNew && comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+          {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
           {update.state === 'available' && (delayed || typing) && <Button className="icon-button update-badge" label="Update ready"
             onClick={() => { dismissUpdate(undefined); setTyping(false) }}><UpdateLogo size={15} /><span /></Button>}
           <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
@@ -1035,9 +1023,7 @@ function App() {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
       }}>
-        {showingWhatsNew && <WhatsNew release={installedUpdate} version={version} animate={settle}
-          onSettled={() => setSettle(false)} feedback={feedback} />}
-        <div className="page-area" hidden={showingWhatsNew}>
+        <div className="page-area">
           <article>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
@@ -1070,17 +1056,17 @@ function App() {
           </aside>}
         </div>
       </main>
-      {!focus && !showingWhatsNew && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
+      {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
       </div>
     </div>
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
     <div className="update-anchor">
-      <UpdateToast status={update} version={version} hidden={delayed || hideAutomaticUpdate}
-        dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />
+      <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
+        dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />
     </div>
-    {!delayed && update.state === 'setup' && (update.manual || !focus && !showingWhatsNew) &&
+    {!installedNotice && !delayed && update.state === 'setup' && (update.manual || !focus) &&
       <ConnectUpdates status={update} dismiss={() => dismissUpdate(updateKey)} send={sendUpdate} />}
     <div className="corner-panels">
       <div className="feedback-slot" data-open={overlay === 'feedback'} inert={overlay !== 'feedback'}>

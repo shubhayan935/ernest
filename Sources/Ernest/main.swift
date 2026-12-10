@@ -246,10 +246,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "configureUpdateCLI": updater.configureCLI(); return NSNull()
         case "installUpdate": updater.install(); return NSNull()
         case "retryUpdate": updater.retry(); return NSNull()
-        case "updateRead":
+        case "installedUpdateNotes":
             updater.markRead()
             refreshUpdateMenu()
-            return NSNull()
+            return updater.installed as Any? ?? NSNull()
         case "feedbackNotes":
             return library.pages().filter { $0.id.hasPrefix("feedback/") }.compactMap { page -> [String: String]? in
                 guard let document = (try? library.read(page.id))?["markdown"] as? String,
@@ -259,7 +259,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             }
         case "bootstrap":
             return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
-                    "installedUpdate": updater.installed as Any? ?? NSNull(), "updateUnread": updater.unread,
                     "updateHistory": updater.history,
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
                         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""]

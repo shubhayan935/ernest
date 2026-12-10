@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from './icons'
-import { feedbackKey, releaseNotes } from './updates'
+import { releaseNotes } from './updates'
 
 export function UpdateLogo({ size, state, progress = 0 }) {
   const rings = [[158, 18, 1], [106, 14, .9], [53, 8, .75], [0, 1, .42]]
@@ -28,15 +28,17 @@ export function UpdateToast({ status, version, hidden, dismiss, send }) {
   const [expanded, setExpanded] = useState(false)
   useEffect(() => setExpanded(false), [status.state])
   const { state } = status
-  if (!['available', 'downloading', 'error', 'current', 'checking'].includes(state)) return null
+  if (!['available', 'downloading', 'error', 'current', 'checking', 'installed'].includes(state)) return null
   const ready = state === 'available'
   const failed = state === 'error'
   const download = state === 'downloading'
+  const installed = state === 'installed'
   const percent = Math.floor((status.progress ?? 0) * 100)
   const { feedback: fixed, also } = releaseNotes(status.notes)
   const title = {
     available: `Ernest ${status.version} is ready`, downloading: `Downloading Ernest ${status.version}`,
     error: 'Update didn’t finish', current: 'Ernest is up to date', checking: 'Checking for updates…',
+    installed: `What’s New in ${status.version}`,
   }[state]
   return <section className="update-pop panel" aria-label="Ernest updates" data-hidden={hidden} inert={hidden}>
     <div className="update-heading">
@@ -48,7 +50,7 @@ export function UpdateToast({ status, version, hidden, dismiss, send }) {
       </div>
       {!['checking', 'downloading'].includes(state) && <button className="icon-button update-close" aria-label="Dismiss update notice" onClick={dismiss}><Icon name="close" size={14} /></button>}
     </div>
-    {ready && (fixed.length > 0 || also.length > 0) && <div className="update-notes">
+    {(ready || installed) && (fixed.length > 0 || also.length > 0) && <div className="update-notes">
       {[
         ['From your feedback', fixed],
         [fixed.length ? 'Also' : 'In this update', also],
@@ -57,6 +59,7 @@ export function UpdateToast({ status, version, hidden, dismiss, send }) {
         <ul className="update-bullets">{items.map((text, i) => <li key={i}>{text}</li>)}</ul>
       </React.Fragment>)}
     </div>}
+    {installed && !fixed.length && !also.length && <p className="update-detail">No release notes are available for this build.</p>}
     {failed && expanded && <p className="update-detail" role="alert">{status.message}</p>}
     {ready && <div className="update-actions"><button onClick={dismiss}>Later</button>
       <button className="filled" onClick={() => send('installUpdate')}>Restart</button></div>}
@@ -88,29 +91,4 @@ export function ConnectUpdates({ status, dismiss, send }) {
 export function Updating({ version }) {
   return <section className="update-restart" role="status"><UpdateLogo size={84} state="installing" />
     <h2>Updating to {version}</h2><p>Your tabs will reopen where you left off.</p></section>
-}
-
-export function WhatsNew({ release, version, animate, onSettled, feedback }) {
-  useEffect(() => {
-    if (animate) {
-      const timer = setTimeout(onSettled, 600)
-      return () => { clearTimeout(timer); onSettled() }
-    }
-  }, [animate])
-  const { feedback: fixed, also } = releaseNotes(release?.notes)
-  const date = release?.publishedAt && new Date(release.publishedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
-  return <article className="whats-new">
-    <UpdateLogo size={36} state={animate ? 'updated' : undefined} />
-    <div className="whats-new-version">Version {release?.version ?? version}{date && ' · ' + date}</div>
-    <h1>What’s new</h1>
-    {fixed.length > 0 && <><h2>From your feedback</h2>{fixed.map((text, index) => {
-      const note = feedback.find(note => feedbackKey(note.text) === feedbackKey(text))
-      return <div className="shipped-card" key={index}>
-        <div><Icon name="flag" size={14} />{note ? 'You noted · ' + new Date(note.date).toLocaleDateString() : 'Feedback'}<Shipped /></div>
-        <blockquote>{text}</blockquote>
-      </div>
-    })}</>}
-    {also.length > 0 && <><h2>{fixed.length ? 'Also' : 'In this update'}</h2><ul>{also.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
-    {!fixed.length && !also.length && <p>No release notes are available for this build.</p>}
-  </article>
 }

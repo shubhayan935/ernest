@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import ErnestCore
+
+@Test func editsToAnExternallyMovedPageAreRecovered() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(title: "Draft", markdown: "Original")
+    let revision = try #require(try library.read(id)["revision"] as? String)
+    let moved = try library.rename(id, title: "Moved")
+    let comments = [["text": "Local comment"]]
+    let result = try library.save(id, markdown: "Unsaved text", previous: nil,
+                                  sidecars: ["comments": comments], expectedRevision: revision)
+    let recovered = try #require(result["recoveredPage"] as? String)
+    #expect(try library.read(recovered)["markdown"] as? String == "Unsaved text")
+    #expect(try library.read(recovered)["comments"] as? [[String: String]] == comments)
+    #expect(try library.read(moved)["markdown"] as? String == "Original")
+}
+
+@Test func aSidecarOnlyConflictKeepsBothVersions() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let before = try #require(try library.read(id)["revision"] as? String)
+    let comments = [["text": "Restored from disk"]]
+    let marks = [["from": 1, "to": 3]]
+    let canvas = UUID().uuidString
+    try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
+        "comments": comments, "marks": marks, "canvases": [canvas: ["nodes": [], "edges": []]],
+    ])
+    let result = try library.save(id, markdown: "My draft", previous: nil, sidecars: [
+        "comments": [], "marks": [], "canvases": [:],
+    ], expectedRevision: before)
+    let copy = try #require(result["conflictCopy"] as? String)
+    let disk = try library.read(copy)
+    #expect(disk["markdown"] as? String == "Draft")
+    #expect(disk["comments"] as? [[String: String]] == comments)
+    #expect(disk["marks"] as? [[String: Int]] == marks)
+    #expect((disk["canvases"] as? [String: Any])?[canvas] != nil)
+    let saved = try library.read(id)
+    #expect(saved["markdown"] as? String == "My draft")
+    #expect(saved["revision"] as? String == result["revision"] as? String)
+    let next = try library.save(id, markdown: "My draft continues", previous: nil, sidecars: [:],
+                                expectedRevision: result["revision"] as? String)
+    #expect(next["conflictCopy"] == nil)
+}
+
+@Test func aMarkdownConflictPreservesTheDiskCopyAndAcceptsFurtherEdits() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let before = try #require(try library.read(id)["revision"] as? String)
+    try Data("External version".utf8).write(to: library.url(id), options: .atomic)
+    let result = try library.save(id, markdown: "My edit", previous: nil, sidecars: [:], expectedRevision: before)
+    let copy = try #require(result["conflictCopy"] as? String)
+    #expect(try library.read(copy)["markdown"] as? String == "External version")
+    #expect(try library.read(id)["markdown"] as? String == "My edit")
+    let refreshed = try #require(try library.read(id)["revision"] as? String)
+    let next = try library.save(id, markdown: "My next edit", previous: nil, sidecars: [:], expectedRevision: refreshed)
+    #expect(next["conflictCopy"] == nil)
+    #expect(try library.read(id)["markdown"] as? String == "My next edit")
+}
+
+@Test func savesPreserveOmittedAnnotationsAndPersistExplicitChanges() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(markdown: "Draft")
+    let comments = [["id": "new-thread", "text": "Keep this"]]
+    let marks: [[String: Any]] = [["type": "comment", "from": 1, "to": 6]]
+    try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
+        "comments": comments, "marks": marks,
+    ])
+    try library.save(id, markdown: "Draft continued", previous: "Draft", sidecars: [:])
+    #expect(try library.read(id)["comments"] as? [[String: String]] == comments)
+    #expect((try library.read(id)["marks"] as? [[String: Any]])?.first?["from"] as? Int == 1)
+    #expect(try library.read(id)["markdown"] as? String == "Draft continued")
+    try library.save(id, markdown: "Draft saved again", previous: "Draft continued", sidecars: [
+        "comments": [], "marks": [],
+    ])
+    #expect((try library.read(id)["comments"] as? [[String: String]])?.isEmpty == true)
+    #expect((try library.read(id)["marks"] as? [[String: Any]])?.isEmpty == true)
+    #expect(try library.read(id)["markdown"] as? String == "Draft saved again")
+}
+
+@Test func pagesStayMarkdownAndMoveWithSidecars() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(title: "Draft")
+    let child = try library.create(title: "Child", parent: id, markdown: "Nested")
+    let canvas = UUID().uuidString
+    let original = "- [ ] Edit draft\n\n**My words**"
+    try library.save(id, markdown: original, previous: "", sidecars: [
+        "comments": [["text": "Revise this"]],
+        "canvases": [canvas: ["nodes": []]],
+        "undo": [["text": ""]],
+    ])
+    #expect(try String(contentsOf: library.url(id), encoding: .utf8) == original)
+    let renamed = try library.rename(id, title: "Essay")
+    #expect(!library.pages().contains { $0.id == child })
+    #expect(library.pages().contains { $0.id == "Essay/Child.md" })
+    let deleted = try #require(try library.remove(renamed))
+    let originalPaths = ["Essay.md", ".Essay.md.ernest.json", "Essay", ".Essay.md.canvas-\(canvas).json"]
+    defer { try? FileManager.default.removeItem(at: deleted) }
+    #expect(deleted.lastPathComponent.hasPrefix("Essay"))
+    #expect(!deleted.path.hasPrefix(library.root.path + "/"))
+    #expect(Set(try FileManager.default.contentsOfDirectory(atPath: deleted.path)) == Set(originalPaths))
+    #expect(library.pages().isEmpty)
+    for path in originalPaths {
+        try FileManager.default.moveItem(at: deleted.appendingPathComponent(path), to: library.root.appendingPathComponent(path))
+    }
+    let restored = renamed
+    #expect(try library.read("Essay/Child.md")["markdown"] as? String == "Nested")
+    let document = try library.read(restored)
+    #expect(document["markdown"] as? String == original)
+    #expect((document["canvases"] as? [String: Any])?[canvas] != nil)
+    #expect((document["comments"] as? [[String: String]])?.first?["text"] == "Revise this")
+    try library.checkTask(restored, line: 0)
+    #expect((try library.read(restored)["markdown"] as? String)?.hasPrefix("- [x]") == true)
+    #expect(throws: LibraryError.conflict) {
+        try library.save(restored, markdown: "Conflicting copy", previous: original, sidecars: [:])
+    }
+}
+
+@Test func searchReindexesARestoredPageWithAnUnchangedModificationDate() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(title: "Orchard", markdown: "Apple and pear")
+    let index = try SearchIndex(at: root.appendingPathComponent(".search.sqlite"))
+    var indexedAt: [String: Date] = [:]
+    index.updateChangedPages(library.pages(), library: library, indexedAt: &indexedAt)
+    let originalDate = try #require(indexedAt[id])
+    let deleted = try #require(try library.remove(id))
+    defer { try? FileManager.default.removeItem(at: deleted) }
+    index.rebuild(library)
+    #expect(index.search("", hint: nil).isEmpty)
+    try FileManager.default.moveItem(at: deleted.appendingPathComponent(id), to: library.url(id))
+    #expect(library.pages().first?.edited == originalDate)
+    index.updateChangedPages(library.pages(), library: library, indexedAt: &indexedAt)
+    #expect(index.search("", hint: nil).map(\.page) == [id])
+}
+
+@Test func hintsPrioritizeWithoutFilteringLexicalResults() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    _ = try library.create(title: "Orchard", markdown: "Apple and pear")
+    let id = try library.create(title: "Draft")
+    try library.save(id, markdown: "Chapter text", previous: "", sidecars: ["comments": [["text": "Add an apple"]]])
+    let index = try SearchIndex(at: root.appendingPathComponent(".search.sqlite"))
+    index.rebuild(library)
+    var hint = parseHint("discussion")
+    hint.filter = HintFilter(kinds: ["comment"], author: "none", todo_state: "any")
+    let results = index.search("apple", hint: hint)
+    #expect(results.first?.kind == "comment")
+    #expect(results.contains { $0.title == "Orchard" && $0.kind == "passage" })
+}
+
+@Test func datesAreParsedBeforeContentHints() throws {
+    let format = ISO8601DateFormatter()
+    let date = try #require(format.date(from: "2026-12-09T22:00:00Z"))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+    let hint = parseHint("comments created last week", now: date, calendar: calendar)
+    #expect(hint.remainder == "comments")
+    #expect(hint.range?.field == "created")
+    #expect(hint.range?.start == format.date(from: "2026-11-30T00:00:00Z"))
+    #expect(hint.range?.end == format.date(from: "2026-12-07T00:00:00Z"))
+}
+
+@Test func passageIndexOmitsEmptyMarkdownBlocksAndDecodesEntities() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    try library.create(title: "Draft", markdown: "&nbsp;\n&#160;\n&#xA0;\n---\nTea &amp; toast")
+    let index = try SearchIndex(at: root.appendingPathComponent(".search.sqlite"))
+    index.rebuild(library)
+    let hits = index.search("", hint: parseHint("last week"))
+    #expect(hits.filter { $0.kind == "passage" }.map(\.passage) == ["Tea & toast"])
+}

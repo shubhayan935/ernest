@@ -1,0 +1,67 @@
+export const colors = ['Gray', 'Brown', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Red']
+
+export function splitSearch(value) {
+  const match = /\[([^\]]+)\]/.exec(value)
+  return match ? { hint: match[1], query: (value.slice(0, match.index) + value.slice(match.index + match[0].length)).trim() }
+    : { query: value.trim(), hint: '' }
+}
+
+export function parentOf(id) {
+  const parts = id.split('/')
+  parts.pop()
+  return parts.length ? parts.join('/') + '.md' : ''
+}
+
+export function deleteCanvasSelection(nodes, edges) {
+  const selected = new Set(nodes.filter(node => node.selected).map(node => node.id))
+  return {
+    nodes: nodes.filter(node => !selected.has(node.id)),
+    edges: edges.filter(edge => !edge.selected && !selected.has(edge.source) && !selected.has(edge.target)),
+  }
+}
+
+export function layoutCanvas(nodes, edges) {
+  const levels = new Map(nodes.map(node => [node.id, 0]))
+  const visited = new Set()
+  const queue = nodes.filter(node => !edges.some(edge => edge.target === node.id))
+  function visit(node) {
+    if (!node || visited.has(node.id)) return
+    visited.add(node.id)
+    for (const edge of edges.filter(edge => edge.source === node.id)) {
+      if (visited.has(edge.target) || !levels.has(edge.target)) continue
+      levels.set(edge.target, Math.max(levels.get(edge.target), levels.get(node.id) + 1))
+      queue.push(nodes.find(candidate => candidate.id === edge.target))
+    }
+  }
+  while (queue.length) visit(queue.shift())
+  for (const node of nodes) {
+    visit(node)
+    while (queue.length) visit(queue.shift())
+  }
+  const columns = []
+  for (const node of nodes) (columns[levels.get(node.id)] ??= []).push(node)
+  let x = 24
+  return columns.flatMap(column => {
+    let y = 24
+    const result = column.map(node => {
+      const position = { x, y }
+      y += (node.measured?.height ?? node.height ?? 70) + 42
+      return { ...node, position }
+    })
+    x += Math.max(176, ...column.map(node => node.measured?.width ?? node.width ?? 176)) + 72
+    return result
+  })
+}
+
+export function snapshot(editor, comments, canvases) {
+  const marks = []
+  editor.state.doc.descendants((node, from) => {
+    if (!node.isText) return
+    for (const mark of node.marks) {
+      if (['comment', 'highlight', 'textStyle'].includes(mark.type.name)) {
+        marks.push({ from, to: from + node.nodeSize, type: mark.type.name, attrs: mark.attrs })
+      }
+    }
+  })
+  return { text: editor.getMarkdown(), marks, comments, canvases }
+}

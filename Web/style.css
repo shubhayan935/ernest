@@ -68,6 +68,12 @@ article{min-width:0}
 .tiptap p{margin:0 0 .55em}
 .tiptap h1,.tiptap h2,.tiptap h3{line-height:1.25;letter-spacing:-.014em;margin:1em 0 .34em}
 .tiptap h1{font-size:1.88em;font-weight:700}.tiptap h2{font-size:1.53em;font-weight:650}.tiptap h3{font-size:1.24em;font-weight:650}
+.tiptap h4,.tiptap h5,.tiptap h6{font-size:1em;margin:1em 0 .34em}
+.tiptap .tableWrapper{overflow-x:auto;margin:.85em 0}
+.tiptap table{width:100%;border-collapse:collapse}
+.tiptap td,.tiptap th{border:1px solid var(--border);padding:4px 9px;text-align:start;vertical-align:top}
+.tiptap th,.tiptap .selectedCell{background:var(--hover)}
+.tiptap :is(td,th) p{margin:0}
 .tiptap li p{margin:0}.tiptap li{padding-left:.16em;margin:.14em 0}
 .tiptap ul,.tiptap ol{padding-left:1.45em;margin:.35em 0 .9em}
 .tiptap ul[data-type=taskList]{padding-left:0;list-style:none}

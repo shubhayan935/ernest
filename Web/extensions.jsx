@@ -5,10 +5,9 @@ import Image from '@tiptap/extension-image'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
-import { Markdown } from '@tiptap/markdown'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
 import { CanvasView } from './Canvas'
+import { markdownExtensions } from './markdown'
 
 const Comment = Mark.create({
   name: 'comment',
@@ -67,8 +66,8 @@ const Callout = Node.create({
 })
 
 export const extensions = [
-  StarterKit.configure({ undoRedo: false, heading: { levels: [1, 2, 3] }, link: { openOnClick: false } }),
-  Markdown, ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color,
+  ...markdownExtensions,
+  ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color,
   Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Comment, Canvas, Callout,
   DragHandle.configure({ render() {
     const grip = document.createElement('div')

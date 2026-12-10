@@ -1,0 +1,22 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Editor } from '@tiptap/core'
+import { markdownExtensions } from './markdown.js'
+
+test('imported Markdown keeps deep headings and editable table cells after saving', () => {
+  const editor = new Editor({ element: null, extensions: markdownExtensions, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
+  const markdown = [
+    '#### Fourth', '', '##### Fifth', '', '###### Sixth', '',
+    '| Name | Price |', '| :--- | ---: |',
+    '| **Tea** \\| toast | `$4` |', '| Coffee | $5 |',
+  ].join('\n')
+  editor.commands.setContent(markdown, { contentType: 'markdown' })
+  const original = editor.state.doc.toJSON()
+  assert.deepEqual(original.content.slice(0, 3).map(node => node.attrs.level), [4, 5, 6])
+  assert.equal(original.content[3].type, 'table')
+  assert.equal(editor.state.doc.lastChild.textContent, 'NamePriceTea | toast$4Coffee$5')
+  const saved = editor.getMarkdown()
+  editor.commands.setContent(saved, { contentType: 'markdown' })
+  assert.deepEqual(editor.state.doc.toJSON(), original)
+  editor.destroy()
+})

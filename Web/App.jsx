@@ -274,6 +274,7 @@ function App() {
     const session = state.current
     try {
       while (session.saving || session.pendingSave) await persist()
+      await rename()
       return true
     } catch {
       return false
@@ -385,12 +386,20 @@ function App() {
     await refresh()
     await open(id, { newTab: true, title: true })
   }
-  async function rename() {
+  function rename() {
+    const session = state.current
+    if (!session.renaming) {
+      const nextTitle = titleInput.current?.value ?? title
+      session.renaming = commitTitle(nextTitle.trim()).finally(() => { session.renaming = null })
+    }
+    return session.renaming
+  }
+  async function commitTitle(nextTitle) {
     const id = state.current.id
-    if (!id || !title.trim() || names(id).at(-1) === title.trim()) return
+    if (!id || !nextTitle || names(id).at(-1) === nextTitle) return
     while (state.current.saving || state.current.pendingSave) await persist()
     if (id !== state.current.id) return
-    const next = await send('rename', { id, text: title.trim() })
+    const next = await send('rename', { id, text: nextTitle })
     if (next !== id) {
       const replace = item => item === id ? next : item.startsWith(id.slice(0, -3) + '/') ? next.slice(0, -3) + item.slice(id.length - 3) : item
       const session = state.current

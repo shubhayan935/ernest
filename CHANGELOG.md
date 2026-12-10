@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Ernest’s dotted logo now appears in Applications, the Dock, and the installer.
+- On macOS 15 or later, if macOS blocks the first launch, try opening Ernest from Applications, dismiss the alert, then choose **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.1.0
 
 - Write and organize Markdown pages offline, with comments, checklists, and canvases.

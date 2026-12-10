@@ -1,31 +1,12 @@
-import { Mark, Node, markInputRule, mergeAttributes } from '@tiptap/core'
+import { Node } from '@tiptap/core'
 import DragHandle from '@tiptap/extension-drag-handle'
-import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
-import { TextStyle, Color } from '@tiptap/extension-text-style'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import { CanvasView } from './Canvas'
 import { markdownExtensions } from './markdown'
-
-const Comment = Mark.create({
-  name: 'comment',
-  inclusive: false,
-  addAttributes() { return { thread: { default: null, parseHTML: el => el.dataset.thread, renderHTML: a => ({ 'data-thread': a.thread }) } } },
-  parseHTML() { return [{ tag: 'span[data-thread]' }] },
-  renderHTML({ HTMLAttributes }) { return ['span', mergeAttributes(HTMLAttributes, { class: 'comment-mark' }), 0] },
-  renderMarkdown: (node, h) => h.renderChildren(node),
-})
-
-const ErnestHighlight = Highlight.extend({
-  addInputRules() {
-    return [markInputRule({ find: /(?:^|\s)(==(?!\s)([^=]+?)==)$/, type: this.type })]
-  },
-  renderMarkdown: (node, h) => h.renderChildren(node),
-})
-
-const ErnestTextStyle = TextStyle.extend({ renderMarkdown: (node, h) => h.renderChildren(node) })
+import { annotationExtensions, loadAnnotatedMarkdown } from './annotations'
 
 const Canvas = Node.create({
   name: 'canvas',
@@ -67,8 +48,8 @@ const Callout = Node.create({
 
 export const extensions = [
   ...markdownExtensions,
-  ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color,
-  Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Comment, Canvas, Callout,
+  ...annotationExtensions,
+  Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
   DragHandle.configure({ render() {
     const grip = document.createElement('div')
     grip.className = 'block-grip'
@@ -80,13 +61,6 @@ export const extensions = [
 
 export function loadSnapshot(editor, value) {
   editor.storage.canvas.data = value.canvases ?? {}
-  editor.commands.setContent(value.text || '', { contentType: 'markdown', emitUpdate: false })
-  const tr = editor.state.tr
-  for (const { type, from, to, attrs } of value.marks ?? []) {
-    if (editor.schema.marks[type] && from >= 0 && to <= tr.doc.content.size && from < to) {
-      tr.addMark(from, to, editor.schema.marks[type].create(attrs))
-    }
-  }
-  editor.view.dispatch(tr.setMeta('ernestLoad', true))
+  loadAnnotatedMarkdown(editor, value)
   for (const refresh of editor.storage.canvas.refresh.values()) refresh()
 }

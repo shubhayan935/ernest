@@ -2,6 +2,51 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
 import { markdownExtensions } from './markdown.js'
+import { annotationExtensions, loadAnnotatedMarkdown } from './annotations.js'
+import { snapshot } from './model.js'
+
+test('highlight and comment cover exactly the selected text after saving and reopening', () => {
+  const text = "I started walking in the mornings because I couldn't think anywhere else. The streets were empty and the light was soft."
+  const target = 'streets were empty'
+  const range = { from: 79, to: 97 }
+  const comments = [{ id: 'walk-note', text: 'A detail worth keeping.' }]
+  const attrs = { comment: { thread: 'walk-note' }, highlight: { color: 'var(--tint-3)' } }
+  const marks = Object.entries(attrs).map(([type, attrs]) => ({ ...range, type, attrs }))
+  const createEditor = () => new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+  })
+  const assertAnchors = editor => {
+    for (const [type, attributes] of Object.entries(attrs)) {
+      let markedText = ''
+      editor.state.doc.descendants(node => {
+        if (node.isText && node.marks.some(mark => mark.type.name === type)) {
+          assert.deepEqual({ ...node.marks.find(mark => mark.type.name === type).attrs }, attributes)
+          markedText += node.text
+        }
+      })
+      assert.equal(markedText, target, type)
+    }
+  }
+
+  const editor = createEditor()
+  loadAnnotatedMarkdown(editor, { text, marks })
+  assertAnchors(editor)
+
+  loadAnnotatedMarkdown(editor, { text })
+  editor.chain().setTextSelection(range).setMark('comment', attrs.comment).toggleHighlight(attrs.highlight).run()
+  assertAnchors(editor)
+  const saved = snapshot(editor, comments, {})
+  assert.deepEqual(saved.marks.map(mark => ({ ...mark, attrs: { ...mark.attrs } })).sort((a, b) => a.type.localeCompare(b.type)), marks)
+  const { text: markdown, ...sidecar } = saved
+  editor.destroy()
+
+  const reopened = createEditor()
+  loadAnnotatedMarkdown(reopened, { text: markdown, ...JSON.parse(JSON.stringify(sidecar)) })
+  assertAnchors(reopened)
+  reopened.destroy()
+})
 
 test('imported Markdown keeps deep headings and editable table cells after saving', () => {
   const editor = new Editor({ element: null, extensions: markdownExtensions, content: { type: 'doc', content: [{ type: 'paragraph' }] } })

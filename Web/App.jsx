@@ -312,7 +312,7 @@ function App() {
     const session = state.current
     if (id === whatsNewTab) {
       if (!options.restoring && !await flushForQuit()) return
-      if (!session.tabs?.includes(id)) assignTabs([id, ...(session.tabs ?? [])])
+      if (!session.tabs?.includes(id)) assignTabs([...(session.tabs ?? []), id])
       setActive(id)
       setOverlay('')
       send('updateRead').catch(() => {})
@@ -426,7 +426,9 @@ function App() {
         await send('closeWindow')
         return
       }
-      await open(remaining[Math.max(0, tabs.indexOf(id) - 1)], { newTab: true })
+      const prior = state.current.id
+      const next = id === whatsNewTab && remaining.includes(prior) ? prior : remaining[Math.max(0, tabs.indexOf(id) - 1)]
+      await open(next, { newTab: true })
     }
     assignTabs(remaining)
   }

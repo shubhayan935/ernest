@@ -390,10 +390,11 @@ function App() {
     await refresh()
     await open(id, { newTab: true, title: true })
   }
-  function rename() {
+  async function rename() {
     const session = state.current
     if (!session.renaming) {
       const nextTitle = titleInput.current?.value ?? title
+      if (names(session.id).at(-1) === nextTitle) return
       session.renaming = commitTitle(nextTitle.trim()).finally(() => { session.renaming = null })
     }
     return session.renaming

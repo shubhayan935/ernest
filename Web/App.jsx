@@ -717,13 +717,13 @@ function App() {
           })}
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
-        <Button icon="search" label="Search" onClick={() => { setQuery(''); setOverlay('search') }} />
         <span className="sync" aria-label="Offline" title="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
       </>}
     </header>
     <div className="workspace">
       {openSidebar && <aside className={'sidebar' + (peek && !sidebar ? ' peek' : '')} onMouseLeave={() => setPeek(false)}>
         <div className="brand"><Logo /><span>Ernest</span></div>
+        <button className="side-action" onClick={() => { setQuery(''); setOverlay('search') }}><Icon name="search" /> Search</button>
         <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
         {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (pin === item.id ? ' current' : '')} onClick={async () => {
           try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
@@ -748,13 +748,13 @@ function App() {
           <article>
             {!focus && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.length > 3 ? <>
-                <button onClick={() => open(breadcrumb[0].id).catch(() => {})}>{breadcrumb[0].name}</button><Icon name="arrow" size={12} />
-                <button aria-expanded={crumbs} onClick={() => showCrumbs(!crumbs)}>…</button><Icon name="arrow" size={12} />
+                <button onClick={() => open(breadcrumb[0].id).catch(() => {})}>{breadcrumb[0].name}</button><span aria-hidden="true">/</span>
+                <button aria-expanded={crumbs} onClick={() => showCrumbs(!crumbs)}>…</button><span aria-hidden="true">/</span>
                 {crumbs && <div className="crumb-menu">{breadcrumb.slice(1, -1).map(item => <button key={item.id} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>)}</div>}
-                <span>{breadcrumb.at(-1).name}</span>
+                <span aria-current="page">{title}</span>
               </> : breadcrumb.map((item, i) => <React.Fragment key={item.id}>
-                {i > 0 && <Icon name="arrow" size={12} />}
-                {item.id === active ? <span>{title}</span> : <button onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
+                {i > 0 && <span aria-hidden="true">/</span>}
+                {item.id === active ? <span aria-current="page">{title}</span> : <button onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
               </React.Fragment>)}
             </nav>}
             {!focus && <div className="page-symbol"><Icon name="page" size={25} /></div>}

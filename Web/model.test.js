@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, menuPosition, parentOf, splitSearch } from './model.js'
+import { Mapping, StepMap } from '@tiptap/pm/transform'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -21,6 +22,13 @@ test('context menus open at the click and flip away from window edges', () => {
   assert.deepEqual(menuPosition({ x: 50, y: 80 }, 170, 220, 560, 430), { left: 50, top: 80, origin: '0px 0px' })
   assert.deepEqual(menuPosition({ x: 540, y: 400 }, 170, 220, 560, 430), { left: 370, top: 180, origin: '170px 220px' })
   assert.deepEqual(menuPosition({ x: 1, y: 2 }, 170, 220, 560, 430), { left: 8, top: 8, origin: '0px 0px' })
+})
+
+test('draft anchors follow text edits without absorbing boundary insertions or replacements', () => {
+  const map = (...steps) => ({ mapping: new Mapping(steps.map(step => new StepMap(step))) })
+  const anchor = { from: 3, to: 8 }
+  assert.deepEqual(mapCommentRange(anchor, [map([1, 0, 2]), map([5, 0, 1], [11, 0, 2])]), { from: 6, to: 11 })
+  assert.equal(mapCommentRange(anchor, [map([3, 5, 2])]), null)
 })
 
 test('canvas deletion removes selected boxes and their connections together', () => {

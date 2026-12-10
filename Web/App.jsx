@@ -6,7 +6,7 @@ import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
-import { colors, parentOf, snapshot, splitSearch, isPageOrChild, menuPosition } from './model'
+import { colors, parentOf, snapshot, splitSearch, isPageOrChild, mapCommentRange, menuPosition } from './model'
 import { Icon } from './icons'
 import './style.css'
 
@@ -90,6 +90,11 @@ function App() {
         }
         return false
       },
+    },
+    onTransaction({ transaction, appendedTransactions }) {
+      if (!state.current.loading && (transaction.docChanged || appendedTransactions.some(tr => tr.docChanged))) {
+        setCommentRange(range => mapCommentRange(range, [transaction, ...appendedTransactions]))
+      }
     },
     onUpdate() { app.current.edit?.() },
     onSelectionUpdate() { app.current.inspect?.() },
@@ -193,7 +198,6 @@ function App() {
     if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
   }
   function edit() {
-    if (overlay === 'comment') setOverlay('')
     persist(true)?.catch(() => {})
     inspect()
     if (typewriter) {

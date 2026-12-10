@@ -16,6 +16,20 @@ export function isPageOrChild(id, page) {
   return id === page || id.startsWith(page.slice(0, -3) + '/')
 }
 
+export function mapCommentRange(range, transactions) {
+  if (!range) return null
+  let { from, to } = range
+  for (const { mapping } of transactions) {
+    const start = mapping.mapResult(from, 1)
+    const end = mapping.mapResult(to, -1)
+    if (start.deleted && end.deleted) return null
+    from = start.pos
+    to = end.pos
+    if (from >= to) return null
+  }
+  return { from, to }
+}
+
 export function menuPosition({ x, y }, width, height, viewportWidth, viewportHeight) {
   const inset = 8
   const place = (anchor, size, viewport) =>

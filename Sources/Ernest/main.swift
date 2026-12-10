@@ -8,6 +8,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private var library: Library!
     private var index: SearchIndex!
     private var window: NSWindow?
+    private var quitAttempt: UUID?
     private var statusItem: NSStatusItem?
     private var todoPage: String?
     private var hints: [String: Hint] = [:]
@@ -41,6 +42,36 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     func applicationDidBecomeActive(_ notification: Notification) {
         refreshOpenPage()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let web = window?.contentView as? WKWebView else { return .terminateNow }
+        if quitAttempt != nil { return .terminateLater }
+        let attempt = UUID()
+        quitAttempt = attempt
+        Task { @MainActor in
+            let result = try? await web.callAsyncJavaScript("return await (window.ernest?.flushForQuit?.() ?? true)",
+                                                           arguments: [:], in: nil, contentWorld: .page)
+            finishQuit(attempt, saved: result as? Bool == true, application: sender)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            finishQuit(attempt, saved: false, application: sender)
+        }
+        return .terminateLater
+    }
+
+    private func finishQuit(_ attempt: UUID, saved: Bool, application: NSApplication) {
+        guard quitAttempt == attempt else { return }
+        quitAttempt = nil
+        if !saved {
+            showWindow()
+            let alert = NSAlert()
+            alert.messageText = "Ernest didn't quit"
+            alert.informativeText = "Your latest edits could not be saved yet. Keep Ernest open and try quitting again."
+            if let window { alert.beginSheetModal(for: window) }
+        }
+        application.reply(toApplicationShouldTerminate: saved)
     }
 
     private func refreshOpenPage() {

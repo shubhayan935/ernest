@@ -179,6 +179,15 @@ function App() {
       }
     }
   }
+  async function flushForQuit() {
+    const session = state.current
+    try {
+      while (session.saving || session.pendingSave) await persist()
+      return true
+    } catch {
+      return false
+    }
+  }
   function count() {
     if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
   }
@@ -579,7 +588,7 @@ function App() {
 
   app.current = { edit, inspect, editorKey, addImage, send, open }
   const callbacks = useRef({})
-  callbacks.current = { doRun, reloadFromDisk }
+  callbacks.current = { doRun, reloadFromDisk, flushForQuit }
   useEffect(() => {
     if (!editor) return
     send('bootstrap').then(async data => {
@@ -590,13 +599,16 @@ function App() {
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
+    const flush = e => { e.detail.flush = callbacks.current.flushForQuit() }
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
     window.addEventListener('ernest-reload', reload)
+    window.addEventListener('ernest-flush', flush)
     editor.on('canvasUpdate', canvas)
     return () => {
       window.removeEventListener('ernest-command', command)
       window.removeEventListener('ernest-reload', reload)
+      window.removeEventListener('ernest-flush', flush)
       editor.off('canvasUpdate', canvas)
     }
   }, [editor])

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, splitSearch, tabCycleTarget, todoDropPage } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -32,6 +32,19 @@ test('breadcrumbs end with the nested page’s live title and omit root pages', 
   ])
   assert.deepEqual(pageBreadcrumbs('Drafts/Walking.md', '').at(-1), { id: 'Drafts/Walking.md', name: 'Untitled' })
 })
+
+
+test('sidebar drops change TODO membership only when coming from the opposite section', () => {
+  const pages = [{ id: 'A.md', todo: false }, { id: 'B.md', todo: true }]
+  assert.equal(todoDropPage(pages, { id: 'A.md', fromTodo: false }, true), 'A.md')
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: true }, false), 'B.md')
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: false }, false), undefined)
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: false }, true), undefined)
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: true }, true), undefined)
+  assert.equal(todoDropPage(pages, { id: 'Missing.md', fromTodo: false }, true), undefined)
+  assert.equal(todoDropPage(pages, null, true), undefined)
+})
+
 
 test('deleting a page affects its own tabs and descendants, not similar names', () => {
   const tabs = ['Draft.md', 'Draft/Part.md', 'Draft/Part/Notes.md', 'Drafts.md', 'Drafts/Part.md']

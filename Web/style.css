@@ -57,7 +57,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .sidebar-open .sidebar,.sidebar-shell.peek .sidebar{transform:translateX(0)}
 .sidebar-shell.peek .sidebar{box-shadow:var(--shadow)}
 .todo-section{flex:none;border-radius:6px;transition:background-color 150ms var(--ease)}
-.todo-section.drop-target{background:color-mix(in srgb,var(--accent) 13%,var(--sidebar));outline:1px dashed var(--accent)}
+.pages-section{flex:1 0 auto;border-radius:6px}
+.sidebar .drop-target{background:color-mix(in srgb,var(--accent) 13%,var(--sidebar));outline:1px dashed var(--accent)}
+.page-drag-preview{position:fixed;z-index:10;pointer-events:none;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--sidebar);color:var(--text);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .todo-section .side-action{transition:opacity 150ms var(--ease)}
 @starting-style{.todo-section .side-action{opacity:0}}
 .side-heading{display:flex;align-items:center;justify-content:space-between;flex:none;height:30px;padding:0 5px 0 var(--tree-gutter);margin-top:5px;color:var(--text2);font-size:14px}
@@ -68,7 +70,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .tree-caret{align-self:stretch;flex:0 0 28px;padding:0;display:grid;place-items:center;color:var(--text2)}
 .tree-page{display:flex;align-items:center;min-width:0;flex:1;padding:5px 4px 5px 0;text-align:left}
 .tree-page span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.side-action{width:100%;padding:0 var(--tree-gutter);white-space:nowrap;overflow:hidden}
+.side-action{width:100%;padding:0 var(--tree-gutter);white-space:nowrap}
+.side-check{display:grid;place-items:center;align-self:stretch;flex:none;padding:0;border-radius:4px}
+.side-page{display:flex;align-items:center;gap:8px;align-self:stretch;flex:1;min-width:0;padding:0;border-radius:4px;text-align:left}
 .side-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pinned{margin-left:auto;flex:none;color:var(--text2);font-size:10px}
 .pinned:empty{width:6px;height:6px;background:var(--status-green);border-radius:50%}

@@ -42,9 +42,9 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .tab .icon-button:active{transform:none}
 @starting-style{.tab:not(.dragging){opacity:0}}
 .tabs + .icon-button{color:var(--faint)}
-.sync{height:27px;width:26px;flex:none;display:grid;place-content:center;position:relative;color:var(--text2);margin-left:2px}
-.topbar .sync{margin-left:auto}
-.sync + .icon-button[aria-pressed=true]{background:var(--hover);color:var(--text)}
+.topbar-status{display:flex;align-items:center;gap:var(--topbar-gap);flex:none;margin-left:auto}
+.sync{height:27px;width:26px;flex:none;display:grid;place-content:center;position:relative;color:var(--text2)}
+.topbar-status .icon-button[aria-pressed=true]{background:var(--hover);color:var(--text)}
 .sync>span:last-child{position:absolute;right:1px;bottom:4px;font:700 11px var(--ui);background:var(--bg);border-radius:5px;line-height:10px;padding:0 1px}
 .workspace{display:flex;position:relative;min-height:0;flex:1}
 .page-workspace{display:flex;flex-direction:column;flex:1;min-width:0;container-type:inline-size}

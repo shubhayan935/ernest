@@ -911,8 +911,10 @@ function App() {
           })}
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
-        <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
-        {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+        <div className="topbar-status">
+          {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+          <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+        </div>
       </>}
     </header>
     <div className="workspace">

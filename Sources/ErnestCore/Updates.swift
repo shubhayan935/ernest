@@ -38,13 +38,24 @@ public enum UpdateError: LocalizedError {
 
 public struct GitHubUpdateFeed: UpdateFeed {
     private struct Release: Decodable {
-        struct Asset: Decodable { let name: String; let id: Int }
+        struct Asset: Decodable {
+            let name: String
+            let id: Int
+            let label: String?
+
+            var advertisedBuild: Int? {
+                guard let label, label.hasPrefix("Build ") else { return nil }
+                return Int(label.dropFirst("Build ".count))
+            }
+        }
         let name: String?
         let body: String?
         let draft: Bool
         let prerelease: Bool
         let assets: [Asset]
     }
+
+    private struct BuildHint: Decodable { let build: Int }
 
     struct Manifest: Decodable {
         let build: Int
@@ -83,15 +94,26 @@ public struct GitHubUpdateFeed: UpdateFeed {
         let data = try await read(request(listing))
         let releases = try JSONDecoder().decode([Release].self, from: data)
         var newest: AppUpdate?
+        var highestMalformed = build
         for release in releases where !release.draft && !release.prerelease {
-            guard let manifestAsset = release.assets.first(where: { $0.name == "Ernest-update.json" }),
-                  let archive = release.assets.first(where: { $0.name == "Ernest-update.zip" }) else { continue }
-            let manifest = try JSONDecoder().decode(Manifest.self, from: await read(assetRequest(assetURL(manifestAsset.id))))
-            guard manifest.isValid else { throw UpdateError.invalidRelease }
+            guard let archive = release.assets.first(where: { $0.name == "Ernest-update.zip" }) else { continue }
+            let advertised = archive.advertisedBuild
+            guard let manifestAsset = release.assets.first(where: { $0.name == "Ernest-update.json" }) else {
+                highestMalformed = max(highestMalformed, advertised ?? build)
+                continue
+            }
+            let manifestData = try await read(assetRequest(assetURL(manifestAsset.id)))
+            let manifest = try? JSONDecoder().decode(Manifest.self, from: manifestData)
+            guard let manifest, manifest.isValid, advertised == nil || advertised == manifest.build else {
+                let hint = advertised ?? (try? JSONDecoder().decode(BuildHint.self, from: manifestData))?.build
+                highestMalformed = max(highestMalformed, hint ?? build)
+                continue
+            }
             guard manifest.build > (newest?.build ?? build) else { continue }
             newest = AppUpdate(build: manifest.build, sha256: manifest.sha256, title: release.name ?? "Ernest",
                                notes: Self.notes(from: release.body ?? ""), archive: assetURL(archive.id))
         }
+        guard highestMalformed <= (newest?.build ?? build) else { throw UpdateError.invalidRelease }
         return newest
     }
 

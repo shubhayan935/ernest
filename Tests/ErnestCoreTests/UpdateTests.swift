@@ -38,6 +38,17 @@ import Testing
     #expect(try await feed.latest(after: 5)?.build == 8)
 }
 
+@Test func malformedManifestOnlyBlocksTheHighestBuild() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ReleaseFixture.self]
+    let session = URLSession(configuration: configuration)
+    let feed = GitHubUpdateFeed(token: "fixture", session: session)
+    #expect(try await feed.latest(after: 5)?.build == 8)
+    let brokenHighest = GitHubUpdateFeed(token: "fixture", endpoint: URL(string: "https://api.github.com/broken-highest/releases")!,
+                                         session: session)
+    await #expect(throws: UpdateError.invalidRelease) { try await brokenHighest.latest(after: 5) }
+}
+
 private final class ReleaseFixture: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -50,8 +61,10 @@ private final class ReleaseFixture: URLProtocol {
                 request.value(forHTTPHeaderField: "Accept")) {
         case ("releases", "Bearer fixture", "application/vnd.github+json"):
             status = 200
+            let brokenBuild = url.path.contains("broken-highest") ? 9 : 7
             body = ##"""
             [
+              {"draft":false,"prerelease":false,"assets":[{"id":51,"name":"Ernest-update.json"},{"id":52,"name":"Ernest-update.zip","label":"Build \##(brokenBuild)"}]},
               {"draft":false,"prerelease":false,"assets":[{"id":21,"name":"Ernest-update.json"},{"id":22,"name":"Ernest-update.zip"}]},
               {"draft":true,"prerelease":false,"assets":[{"id":31,"name":"Ernest-update.json"},{"id":32,"name":"Ernest-update.zip"}]},
               {"draft":false,"prerelease":true,"assets":[{"id":41,"name":"Ernest-update.json"},{"id":42,"name":"Ernest-update.zip"}]},
@@ -70,6 +83,9 @@ private final class ReleaseFixture: URLProtocol {
         case ("31", "Bearer fixture", "application/octet-stream"), ("41", "Bearer fixture", "application/octet-stream"):
             status = 200
             body = #"{"build":9,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#
+        case ("51", "Bearer fixture", "application/octet-stream"):
+            status = 200
+            body = "{ malformed JSON"
         default:
             status = 404
             body = "{}"

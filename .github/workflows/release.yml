@@ -29,4 +29,5 @@ jobs:
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' scripts/Info.plist)"
-          gh release create "v${version}+${MERGE_SHA:0:7}" dist/Ernest.dmg dist/Ernest-update.zip dist/Ernest-update.json --latest --target "$MERGE_SHA" --title "Ernest $version" --notes-file CHANGELOG.md
+          build="$(jq -r .build dist/Ernest-update.json)"
+          gh release create "v${version}+${MERGE_SHA:0:7}" dist/Ernest.dmg "dist/Ernest-update.zip#Build $build" dist/Ernest-update.json --latest --target "$MERGE_SHA" --title "Ernest $version" --notes-file CHANGELOG.md

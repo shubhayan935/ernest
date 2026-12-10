@@ -1091,7 +1091,8 @@ function App() {
               <span>{item.text}</span><small>{new Date(item.date).toLocaleDateString()}{feedbackView === 'shipped' && <Shipped version={shipped.get(feedbackKey(item.text))} />}</small>
             </button>)}</div>
             {feedbackView === 'open' && <>
-              <textarea ref={feedbackInput} aria-label="Feedback note" placeholder="What would make Ernest better?" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, () => saveFeedback().catch(() => {}))} />
+              <CommentInput inputRef={feedbackInput} singleLine={false} label="Feedback note" placeholder="What would make Ernest better?"
+                value={note} change={setNote} post={() => saveFeedback().catch(() => {})} />
               <div className="panel-foot"><span>Saved on this Mac</span><button className="filled" disabled={!note.trim()} onClick={() => saveFeedback().catch(() => {})}>Save <kbd>↵</kbd></button></div>
             </>}
           </div>
@@ -1227,26 +1228,27 @@ function ContextMenu({ menu, dismiss }) {
       }}>{item.label}</button> : <div key={i} role="separator" />)}
   </div>
 }
-function CommentInput({ label, placeholder, value, change, post, autoFocus }) {
-  const input = useRef(null)
+function CommentInput({ label, placeholder, value, change, post, autoFocus, inputRef, singleLine = true }) {
+  const localInput = useRef(null)
+  const input = inputRef ?? localInput
   const pasteCaret = useRef(null)
   useLayoutEffect(() => {
     if (pasteCaret.current === null) return
     input.current.setSelectionRange(pasteCaret.current, pasteCaret.current)
     pasteCaret.current = null
-  }, [value])
+  }, [input, value])
   return <div className="comment-input">
     <div aria-hidden="true">{value + ' '}</div>
     <textarea ref={input} autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
-      value={value} onChange={event => change(singleLineNote(event.target.value))}
-      onPaste={event => pasteSingleLineNote(event, value, (next, caret) => {
+      value={value} onChange={event => change(singleLine ? singleLineNote(event.target.value) : event.target.value)}
+      onPaste={singleLine ? event => pasteSingleLineNote(event, value, (next, caret) => {
         if (next === value) input.current.setSelectionRange(caret, caret)
         else {
           pasteCaret.current = caret
           change(next)
         }
-      })}
-      onKeyDown={event => noteKey(event, post, { singleLine: true })} />
+      }) : undefined}
+      onKeyDown={event => noteKey(event, post, { singleLine })} />
   </div>
 }
 function CommentCard({ item, update }) {

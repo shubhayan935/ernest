@@ -7,7 +7,7 @@ test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('a [half'), { query: 'a [half', hint: '' })
 })
 
-test('a nested document points to the folder page', () => {
+test('a nested document points to its parent page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
 })

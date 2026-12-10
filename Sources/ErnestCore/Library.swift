@@ -8,7 +8,6 @@ public struct Page: Codable, Equatable, Sendable {
     public let edited: Date
     public let created: Date
     public let todo: Bool
-    public let trashed: Bool
 }
 
 public enum LibraryError: LocalizedError {
@@ -30,20 +29,12 @@ public struct Library {
         guard let canonical = realpath(root.path, nil) else { throw CocoaError(.fileReadUnknown) }
         defer { free(canonical) }
         self.root = URL(fileURLWithPath: String(cString: canonical), isDirectory: true)
-        let cutoff = Date().addingTimeInterval(-30 * 86_400)
-        for folder in (try? fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)) ?? [] {
-            if let stamp = Double(folder.lastPathComponent), Date(timeIntervalSince1970: stamp) < cutoff {
-                try fm.removeItem(at: folder)
-            }
-        }
     }
-
-    private var trash: URL { root.appendingPathComponent(".trash", isDirectory: true) }
 
     public func url(_ id: String) throws -> URL {
         let parts = id.split(separator: "/", omittingEmptySubsequences: false)
-        guard id.lowercased().hasSuffix(".md"), !id.contains("\0"), parts.enumerated().allSatisfy({ index, part in
-            !part.isEmpty && (!part.hasPrefix(".") || (index == 0 && part == ".trash"))
+        guard id.lowercased().hasSuffix(".md"), !id.contains("\0"), parts.allSatisfy({ part in
+            !part.isEmpty && !part.hasPrefix(".")
         }) else { throw LibraryError.invalidPage }
         let path = root.appendingPathComponent(id)
         var current = path
@@ -77,23 +68,19 @@ public struct Library {
     }
 
     public func pages() -> [Page] {
-        func scan(_ folder: URL, isTrash: Bool) -> [Page] {
-            let keys: [URLResourceKey] = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
-            guard let files = fm.enumerator(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)
-            else { return [] }
-            return files.compactMap { item in
-                guard let file = item as? URL, file.pathExtension.lowercased() == "md",
-                      let properties = try? file.resourceValues(forKeys: Set(keys)),
-                      properties.isRegularFile == true else { return nil }
-                return Page(id: String(file.path.dropFirst(root.path.count + 1)),
-                            title: file.deletingPathExtension().lastPathComponent,
-                            edited: properties.contentModificationDate ?? .distantPast,
-                            created: properties.creationDate ?? .distantPast,
-                            todo: metadata(file)["todo"] as? Bool ?? false, trashed: isTrash)
-            }
-        }
-        return (scan(root, isTrash: false) + scan(trash, isTrash: true))
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let keys: [URLResourceKey] = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
+        guard let files = fm.enumerator(at: root, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)
+        else { return [] }
+        return files.compactMap { item -> Page? in
+            guard let file = item as? URL, file.pathExtension.lowercased() == "md",
+                  let properties = try? file.resourceValues(forKeys: Set(keys)),
+                  properties.isRegularFile == true else { return nil }
+            return Page(id: String(file.path.dropFirst(root.path.count + 1)),
+                        title: file.deletingPathExtension().lastPathComponent,
+                        edited: properties.contentModificationDate ?? .distantPast,
+                        created: properties.creationDate ?? .distantPast,
+                        todo: metadata(file)["todo"] as? Bool ?? false)
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     @discardableResult
@@ -205,22 +192,23 @@ public struct Library {
         return try move(file, to: availableFile(in: file.deletingLastPathComponent(), title: title))
     }
 
-    public func remove(_ id: String) throws -> String {
+    @discardableResult
+    public func remove(_ id: String) throws -> [URL] {
         let file = try url(id)
-        let bucket = trash.appendingPathComponent(String(Date().timeIntervalSince1970))
-        let target = bucket.appendingPathComponent(id)
-        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        return try move(file, to: target)
-    }
-
-    public func restore(_ id: String) throws -> String {
-        let file = try url(id)
-        let parts = id.split(separator: "/")
-        guard parts.count >= 3, parts[0] == ".trash" else { throw LibraryError.invalidPage }
-        let original = try url(parts.dropFirst(2).joined(separator: "/"))
-        let folder = original.deletingLastPathComponent()
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try move(file, to: availableFile(in: folder, title: original.deletingPathExtension().lastPathComponent))
+        guard fm.fileExists(atPath: file.path) else { throw LibraryError.invalidPage }
+        var completed: [(from: URL, to: URL)] = []
+        do {
+            for item in [file, sidecar(file), file.deletingPathExtension()] + canvasFiles(for: file)
+                where fm.fileExists(atPath: item.path) {
+                var destination: NSURL?
+                try fm.trashItem(at: item, resultingItemURL: &destination)
+                if let destination { completed.append((item, destination as URL)) }
+            }
+        } catch {
+            for (from, to) in completed.reversed() { try? fm.moveItem(at: to, to: from) }
+            throw error
+        }
+        return completed.map(\.to)
     }
 
     public func feedback(_ note: String, page: String?, version: String) throws -> String {
@@ -264,5 +252,15 @@ public struct Library {
             throw error
         }
         return String(target.path.dropFirst(root.path.count + 1))
+    }
+
+    private func canvasFiles(for file: URL) -> [URL] {
+        let prefix = ".\(file.lastPathComponent).canvas-"
+        let directory = file.deletingLastPathComponent()
+        return ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).filter { item in
+            let name = item.lastPathComponent
+            return name.hasPrefix(prefix) && name.hasSuffix(".json")
+                && UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(5))) != nil
+        }
     }
 }

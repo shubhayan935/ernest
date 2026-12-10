@@ -45,7 +45,6 @@ function App() {
   const [selection, setSelection] = useState(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
-  const [trash, showTrash] = useState(false)
   const [wordCount, setWordCount] = useState(0)
   const [findHits, setFindHits] = useState(0)
   const [replacement, setReplacement] = useState('')
@@ -98,7 +97,7 @@ function App() {
     return native(action, params).catch(err => { setError(err.message); throw err })
   }
   async function refresh() { const list = await send('pages'); setPages(list); return list }
-  const visible = pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
+  const visible = pages.filter(page => !page.id.startsWith('feedback/'))
   const page = pages.find(page => page.id === active)
 
   function inspect() {
@@ -522,7 +521,7 @@ function App() {
         await send('trash', { id: active })
         const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
         const all = await refresh()
-        const next = remaining.at(-1) ?? all.find(el => !el.trashed && !el.id.startsWith('feedback/'))?.id
+        const next = remaining.at(-1) ?? all.find(el => !el.id.startsWith('feedback/'))?.id
         state.current.id = ''
         setActive('')
         editor.setEditable(false, false)
@@ -597,7 +596,7 @@ function App() {
     if (!editor) return
     send('bootstrap').then(async data => {
       setVersion(data.version); setPages(data.pages)
-      const available = data.pages.filter(page => !page.trashed && !page.id.startsWith('feedback/'))
+      const available = data.pages.filter(page => !page.id.startsWith('feedback/'))
       const id = available.find(page => page.id === localStorage.getItem('lastPage'))?.id ?? available.sort(byRecent)[0]?.id
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
@@ -712,9 +711,9 @@ function App() {
       const children = items.some(other => parentOf(other.id) === item.id)
       return <React.Fragment key={item.id}>
         <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ '--tree-depth': depth }}>
-          {children && <button className="tree-caret" aria-label={collapsed.has(item.id) ? 'Expand' : 'Collapse'} aria-expanded={!collapsed.has(item.id)}
+          <button className="tree-page" title={item.title} aria-current={item.id === active ? 'page' : undefined} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
+          {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
             onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
-          <button className="tree-page" title={item.title} aria-current={item.id === active ? 'page' : undefined} onClick={() => open(item.id).catch(() => {})}><Icon name={children ? 'folder' : 'page'} size={19} /><span>{item.title}</span></button>
         </div>
         {children && !collapsed.has(item.id) && tree(items, item.id, depth + 1)}
       </React.Fragment>
@@ -760,13 +759,6 @@ function App() {
         {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
         <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
         <div className="side-list">{tree(visible)}</div>
-        <div className="side-bottom">
-          <button className="side-action" onClick={() => showTrash(!trash)}><Icon name="trash" size={19} /> Trash</button>
-          {trash && <div className="trash-list">{pages.filter(item => item.trashed).map(item => <button className="side-action" key={item.id} onClick={async () => {
-            try { const next = await send('restore', { id: item.id }); await refresh(); await open(next, { newTab: true }) } catch {}
-          }} title={'Restore ' + item.title}><span className="side-title">{item.title}</span><span className="pinned">Restore</span></button>)}
-          {!pages.some(item => item.trashed) && <p className="side-empty">Trash is empty</p>}</div>}
-        </div>
       </aside>}
       <div className="page-workspace">
       <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
@@ -781,7 +773,6 @@ function App() {
                 {item.id === active ? <span aria-current="page">{title}</span> : <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
               </React.Fragment>)}
             </nav>}
-            {!focus && <div className="page-symbol"><Icon name="page" size={25} /></div>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
               value={title} disabled={!active} onChange={event => setTitle(event.target.value)}
               onBlur={() => rename().catch(() => {})}
@@ -865,7 +856,7 @@ function App() {
         {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
           <button onClick={() => doRun('reveal')}>Open local library in Finder</button><span>Ernest {version} · Local only</span></div>}
-        {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/') && !item.trashed).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
+        {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/')).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
           {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
         {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} title={label} key={label}

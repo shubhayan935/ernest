@@ -5,3 +5,4 @@
 - Write and organize Markdown pages offline, with comments, checklists, and canvases.
 - Find writing and commands with the local search palette.
 - Keep a TODO list in the Mac menu bar and leave private feedback from the flag.
+- Pages can contain sub-pages, with no separate folders in the sidebar. Deleted pages and their sidecars move to the macOS Trash.

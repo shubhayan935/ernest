@@ -35,12 +35,12 @@ public final class SearchIndex {
 
     public func rebuild(_ library: Library) {
         sqlite3_exec(db, "DELETE FROM documents", nil, nil, nil)
-        for page in library.pages() where !page.trashed { update(page, library: library) }
+        for page in library.pages() { update(page, library: library) }
     }
 
     public func update(_ page: Page, library: Library) {
         query("DELETE FROM documents WHERE page=?", [page.id])
-        guard !page.trashed, let doc = try? library.read(page.id), let markdown = doc["markdown"] as? String else { return }
+        guard let doc = try? library.read(page.id), let markdown = doc["markdown"] as? String else { return }
         func add(_ kind: String, _ title: String, _ passage: String, state: String? = nil, author: String? = nil) {
             let hit = SearchHit(page: page.id, kind: kind, title: title, passage: passage, edited: page.edited, created: page.created, state: state, author: author)
             if let data = try? JSONEncoder().encode(hit), let payload = String(data: data, encoding: .utf8) {

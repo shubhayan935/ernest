@@ -49,17 +49,14 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .side-empty{color:var(--text2);font-size:13px;margin:3px 10px 8px}
 .tree-row,.side-action{height:32px;flex:none;display:flex;align-items:center;gap:8px;border-radius:6px;text-align:left;color:var(--text2);font-size:15px}
 .tree-row.current,.side-action.current{background:var(--hover);color:var(--text)}
-.tree-row{position:relative;padding-left:calc(var(--tree-gutter) + min(var(--tree-depth) * 18px, 50%))}
-.tree-row:has(.tree-caret){padding-left:calc(var(--tree-gutter) + min(var(--tree-depth) * 18px, 50%) + 17px)}
-.tree-caret{position:absolute;left:calc(var(--tree-gutter) + min(var(--tree-depth) * 18px, 50%));inset-block:0;padding:0;width:16px;display:grid;place-items:center;color:var(--text2)}
+.tree-row{padding-inline:calc(var(--tree-gutter) + min(var(--tree-depth) * 18px, 50%)) 5px}
+.tree-caret{align-self:stretch;flex:0 0 28px;padding:0;display:grid;place-items:center;color:var(--text2)}
 .tree-page{display:flex;gap:6px;align-items:center;min-width:0;flex:1;padding:5px 4px 5px 0;text-align:left}
 .tree-page span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-action{width:100%;padding:0 var(--tree-gutter);white-space:nowrap;overflow:hidden}
 .side-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.side-bottom{margin-top:10px}
 .pinned{margin-left:auto;flex:none;color:var(--text2);font-size:10px}
 .pinned:empty{width:6px;height:6px;background:var(--accent);border-radius:50%}
-.trash-list{max-height:180px;overflow:auto}
 .scroll{position:relative;overflow:auto;flex:1;min-width:0;min-height:0}
 .page-area{max-width:calc(var(--writing-width) + 128px);margin:0 auto;padding:14px clamp(24px,7vw,64px) 105px}
 .with-comments .page-area{max-width:calc(var(--writing-width) + 376px);display:grid;grid-template-columns:minmax(0,1fr) minmax(174px,218px);gap:27px}
@@ -70,7 +67,6 @@ article{min-width:0}
 .breadcrumbs button,.breadcrumbs>span{max-width:100%;overflow-wrap:anywhere}
 .breadcrumbs button{border-radius:4px;padding:0;color:inherit;text-align:left}
 .page-title{width:100%;font:700 42px/1.18 var(--serif);letter-spacing:-.025em;border:0;border-radius:0;background:none;padding:0;margin:0 0 21px;outline:none}
-.page-symbol{color:var(--text2);margin-bottom:11px}
 .writing{font:400 var(--writing-size)/1.6 var(--serif);overflow-wrap:anywhere}
 .tiptap{outline:0;min-height:42vh}
 .tiptap>:first-child{margin-top:0}

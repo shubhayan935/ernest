@@ -22,7 +22,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             library = try Library(root: root)
             index = try SearchIndex(at: library.root.appendingPathComponent(".search.sqlite"))
             index.rebuild(library)
-            if library.pages().allSatisfy({ $0.trashed || $0.id.hasPrefix("feedback/") }) {
+            if library.pages().allSatisfy({ $0.id.hasPrefix("feedback/") }) {
                 try library.create(title: "Untitled")
             }
         } catch {
@@ -206,14 +206,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             index.rebuild(library)
             return target
         case "trash":
-            let target = try library.remove(page)
+            try library.remove(page)
             if todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true { todoPage = nil; rebuildStatus() }
             index.rebuild(library)
-            return target
-        case "restore":
-            let target = try library.restore(page)
-            index.rebuild(library)
-            return target
+            return NSNull()
         case "todo":
             let enabled = params["enabled"] as? Bool ?? false
             try library.setTodo(page, enabled)

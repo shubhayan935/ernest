@@ -104,8 +104,17 @@ import Testing
     #expect(!library.pages().contains { $0.id == child })
     #expect(library.pages().contains { $0.id == "Essay/Child.md" })
     let deleted = try library.remove(renamed)
-    #expect(library.pages().filter(\.trashed).count == 2)
-    let restored = try library.restore(deleted)
+    let originalPaths = ["Essay.md", ".Essay.md.ernest.json", "Essay", ".Essay.md.canvas-\(canvas).json"]
+    defer { for item in deleted { try? FileManager.default.removeItem(at: item) } }
+    try #require(deleted.count == originalPaths.count)
+    #expect(library.pages().isEmpty)
+    for (destination, path) in zip(deleted, originalPaths) {
+        #expect(!destination.path.hasPrefix(library.root.path + "/"))
+        #expect(FileManager.default.fileExists(atPath: destination.path))
+        try FileManager.default.moveItem(at: destination, to: library.root.appendingPathComponent(path))
+    }
+    let restored = renamed
+    #expect(try library.read("Essay/Child.md")["markdown"] as? String == "Nested")
     let document = try library.read(restored)
     #expect(document["markdown"] as? String == original)
     #expect((document["canvases"] as? [String: Any])?[canvas] != nil)

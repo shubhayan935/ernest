@@ -36,6 +36,6 @@ export const commands = [
   ['Page history', '', 'page', 'history', '', ['versions', 'undo']],
   ['Settings', '', 'page', 'settings', '⌘ ,', ['preferences']],
   ['Reveal Markdown in Finder', '', 'page', 'reveal', '', ['show local files', 'library folder']],
-  ['Move page to trash', '', 'trash', 'trash', '', ['delete page']],
+  ['Move page to Trash', 'Recover it from the macOS Trash', 'trash', 'trash', '', ['delete page']],
 ]
 export const vectors = entries => entries.map(([title, description, , , , alternatives]) => [title, description, ...alternatives].filter(Boolean))

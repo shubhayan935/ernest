@@ -5,6 +5,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
+import { handleHistoryKey } from './historyKeys'
 import { colors, parentOf, snapshot, splitSearch } from './model'
 import { Icon } from './icons'
 import './style.css'
@@ -212,12 +213,13 @@ function App() {
     const from = redo ? session.future : session.past
     const to = redo ? session.past : session.future
     if (!from.length || !session.current) return
+    const canvasFocused = document.activeElement?.closest('.diagram')
     to.push(session.current)
     const value = from.pop()
     apply(value)
     session.editAt = 0
     persist()?.catch(() => {})
-    editor.commands.focus()
+    if (!canvasFocused) editor.commands.focus()
   }
 
   async function open(id, options = {}) {
@@ -761,7 +763,7 @@ function App() {
         <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
         <div className="side-list">{tree(visible)}</div>
       </aside>}
-      <div className="page-workspace">
+      <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
       <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
         if (selection) setSelection(null)
         if (slash) setSlash(null)

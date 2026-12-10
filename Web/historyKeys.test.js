@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { handleHistoryKey } from './historyKeys.js'
+
+function press(key, overrides = {}) {
+  const actions = []
+  const event = {
+    key, metaKey: true,
+    target: { closest: selector => selector === '.tiptap' },
+    preventDefault() { this.defaultPrevented = true },
+    ...overrides,
+  }
+  handleHistoryKey(event, action => actions.push(action))
+  return [!!event.defaultPrevented, actions]
+}
+
+test('editing shortcuts consume Cmd+Z and Cmd+Shift+Z and dispatch history once', () => {
+  assert.deepEqual(press('z'), [true, ['undo']])
+  assert.deepEqual(press('Z', { shiftKey: true }), [true, ['redo']])
+})
+
+test('history shortcuts leave text controls, composition, and other chords alone', () => {
+  for (const overrides of [
+    { target: { closest: () => false } },
+    { target: { closest: () => true } },
+    { isComposing: true }, { metaKey: false }, { ctrlKey: true }, { altKey: true },
+  ]) assert.deepEqual(press('z', overrides), [false, []])
+  assert.deepEqual(press('x'), [false, []])
+})

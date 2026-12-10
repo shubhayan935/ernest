@@ -1,9 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
+import Image from '@tiptap/extension-image'
+import { DOMSerializer } from '@tiptap/pm/model'
 import { markdownExtensions } from './markdown.js'
 import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
 import { mapCommentRange, snapshot } from './model.js'
+
+test('the editor clipboard serializer preserves link and image titles', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, Image],
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+  })
+  const schema = editor.schema
+  const serializer = DOMSerializer.fromSchema(schema)
+  const link = schema.marks.link.create({ href: 'https://example.com', title: 'Link title' })
+  const image = schema.nodes.image.create({ src: 'https://example.com/image.png', title: 'Image title' })
+  assert.equal(serializer.marks.link(link, true)[1].title, 'Link title')
+  assert.equal(serializer.nodes.image(image)[1].title, 'Image title')
+  editor.destroy()
+})
 
 test('comment drafts cannot post when their mapped text becomes a code block', () => {
   const editor = new Editor({

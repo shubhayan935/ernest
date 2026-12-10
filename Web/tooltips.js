@@ -40,14 +40,3 @@ export function showHoverTooltips(root, tooltip, timers = globalThis) {
     view.removeEventListener('blur', leave)
   }
 }
-
-export function tooltipTitle() {
-  return {
-    ...this.parent?.(),
-    title: {
-      default: null,
-      parseHTML: element => element.getAttribute('data-tooltip') ?? element.getAttribute('title'),
-      renderHTML: ({ title }) => title ? { 'data-tooltip': title } : {},
-    },
-  }
-}

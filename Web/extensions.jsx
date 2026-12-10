@@ -6,7 +6,6 @@ import TaskList from '@tiptap/extension-task-list'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import { CanvasView } from './Canvas'
 import { markdownExtensions } from './markdown'
-import { tooltipTitle } from './tooltips'
 import { annotationExtensions, loadAnnotatedMarkdown } from './annotations'
 
 const Canvas = Node.create({
@@ -50,7 +49,7 @@ const Callout = Node.create({
 export const extensions = [
   ...markdownExtensions,
   ...annotationExtensions,
-  Image.extend({ addAttributes: tooltipTitle }).configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
+  Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
   DragHandle.configure({ render() {
     const grip = document.createElement('div')
     grip.className = 'block-grip'

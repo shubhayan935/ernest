@@ -52,7 +52,7 @@ function App() {
   const [replacement, setReplacement] = useState('')
   const [notice, setNotice] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
-  const state = useRef({ id: '', past: [], future: [], comments: [], previous: '', loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1 })
+  const state = useRef({ id: '', past: [], future: [], comments: [], loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1, discardedHistory: new Map() })
   const app = useRef({})
   const titleInput = useRef(null)
   const imageInput = useRef(null)
@@ -157,6 +157,7 @@ function App() {
       try {
         const result = await send('save', { ...value, expectedRevision: session.diskRevision })
         session.diskRevision = result.revision
+        session.discardedHistory.delete(value.id)
         if (result.recoveredPage) {
           const recovered = result.recoveredPage
           const replace = id => id === value.id ? recovered : id
@@ -257,8 +258,9 @@ function App() {
     session.id = id
     session.markdown = doc.markdown
     session.diskRevision = doc.revision
-    session.past = doc.historyVersion === 1 ? doc.undo ?? [] : []
-    session.future = doc.historyVersion === 1 ? doc.redo ?? [] : []
+    const restoreHistory = doc.historyVersion === 1 && session.discardedHistory.get(id) !== doc.revision
+    session.past = restoreHistory ? doc.undo ?? [] : []
+    session.future = restoreHistory ? doc.redo ?? [] : []
     session.editAt = 0
     setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null); showCrumbs(false)
     apply(value)
@@ -274,7 +276,10 @@ function App() {
     const current = session.current
     const doc = await send('openPage', { id })
     if (id === session.id && opening === session.opening && current === session.current &&
-        !session.pendingSave && !session.saving && doc.revision !== session.diskRevision) loadPage(id, doc)
+        !session.pendingSave && !session.saving && doc.revision !== session.diskRevision) {
+      session.discardedHistory.set(id, doc.revision)
+      loadPage(id, doc)
+    }
   }
   function assignTabs(next) {
     state.current.tabs = next

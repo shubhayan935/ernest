@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deleteCanvasSelection, layoutCanvas, parentOf, splitSearch } from './model.js'
+import { deleteCanvasSelection, layoutCanvas, parentOf, reorderTabs, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -10,6 +10,15 @@ test('bracket hints are separate from search words', () => {
 test('a nested document points to its parent page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
+})
+
+test('tabs move only once the drag crosses the target midpoint in its direction', () => {
+  const tabs = ['a', 'b', 'c']
+  assert.equal(reorderTabs(tabs, 'a', 'b', false), tabs)
+  assert.deepEqual(reorderTabs(tabs, 'a', 'b', true), ['b', 'a', 'c'])
+  assert.equal(reorderTabs(tabs, 'c', 'a', true), tabs)
+  assert.deepEqual(reorderTabs(tabs, 'c', 'a', false), ['c', 'a', 'b'])
+  assert.equal(reorderTabs(tabs, 'x', 'b', true), tabs)
 })
 
 test('canvas deletion removes selected boxes and their connections together', () => {

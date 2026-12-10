@@ -3,16 +3,19 @@ import { createRoot } from 'react-dom/client'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
+import { canAnchorComment } from './annotations'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
-import { colors, parentOf, reorderTabs, snapshot, splitSearch } from './model'
+import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
+import { showHoverTooltips } from './tooltips'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import './style.css'
 
 function Button({ icon, label, onClick, children, ...props }) {
-  return <button className="icon-button" type="button" title={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
+  return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
@@ -45,9 +48,9 @@ function App() {
   const [width, setWidth] = useState(1)
   const [fontSize, setFontSize] = useState(17)
   const [comments, setComments] = useState([])
+  const [commentRange, setCommentRange] = useState(null)
   const [showComments, setShowComments] = useState(true)
   const [selectedComment, selectComment] = useState(null)
-  const [resolved, showResolved] = useState(false)
   const [version, setVersion] = useState('')
   const [pin, setPin] = useState('')
   const [overlay, setOverlay] = useState('')
@@ -66,6 +69,7 @@ function App() {
   const [replacement, setReplacement] = useState('')
   const [notice, setNotice] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
+  const [menu, setMenu] = useState(null)
   const state = useRef({ id: '', past: [], future: [], comments: [], loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1, discardedHistory: new Map() })
   const app = useRef({})
   const titleInput = useRef(null)
@@ -74,6 +78,10 @@ function App() {
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
+  const appRoot = useRef(null)
+  const tooltip = useRef(null)
+
+  useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
 
   function tabElements() {
     return Array.from(tabStrip.current?.children ?? [], slot => [slot.dataset.page, slot.firstElementChild])
@@ -122,6 +130,11 @@ function App() {
         }
         return false
       },
+    },
+    onTransaction({ transaction, appendedTransactions }) {
+      if (!state.current.loading && (transaction.docChanged || appendedTransactions.some(tr => tr.docChanged))) {
+        setCommentRange(range => mapCommentRange(range, [transaction, ...appendedTransactions]))
+      }
     },
     onUpdate() { app.current.edit?.() },
     onSelectionUpdate() { app.current.inspect?.() },
@@ -240,6 +253,7 @@ function App() {
   function apply(value) {
     const session = state.current
     session.loading = true
+    setCommentRange(null)
     session.comments = value.comments ?? []
     loadSnapshot(editor, value)
     setComments(session.comments)
@@ -301,6 +315,7 @@ function App() {
     session.future = restoreHistory ? doc.redo ?? [] : []
     session.editAt = 0
     setActive(id); setTitle(names(id).at(-1)); setError(''); setSlash(null); setSelection(null); selectComment(null)
+    setOverlay(current => current === 'comment' ? '' : current)
     apply(value)
     if (!editor.isEditable) editor.setEditable(true, false)
     session.current = snapshot(editor, session.comments, editor.storage.canvas.data)
@@ -363,6 +378,36 @@ function App() {
     }
     assignTabs(remaining)
   }
+  async function closeOtherTabs(id) {
+    if (id !== active) await open(id, { newTab: true })
+    state.current.closed.push(...tabs.filter(item => item !== id))
+    assignTabs([id])
+  }
+  async function trashPage(id) {
+    if (!id) return
+    const session = state.current
+    const current = session.id
+    while (session.saving || session.pendingSave) await persist()
+    if (current !== session.id) return
+    await send('trash', { id })
+    const remaining = session.tabs.filter(tab => !isPageOrChild(tab, id))
+    session.closed = session.closed.filter(tab => !isPageOrChild(tab, id))
+    const { trail, index } = removePageFromTrail(session.trail, session.trailIndex, id)
+    session.trail = trail
+    session.trailIndex = index
+    if (pin && isPageOrChild(pin, id)) setPin('')
+    if (isPageOrChild(session.id, id)) {
+      session.id = ''
+      setActive('')
+      editor.setEditable(false, false)
+    }
+    assignTabs(remaining)
+    const all = await refresh()
+    if (session.id) return
+    const next = trail[index] ?? remaining.at(-1) ?? all.find(item => !item.id.startsWith('feedback/'))?.id
+    if (next) await open(next, { newTab: true })
+    else await create()
+  }
   async function setTodo(id, enabled) {
     await send('todo', { id, enabled })
     if (!enabled) setPin(current => current === id ? '' : current)
@@ -375,17 +420,18 @@ function App() {
     persist(true)?.catch(() => {})
   }
   function draftComment() {
-    if (!editor || editor.state.selection.empty) return
-    state.current.commentRange = { from: editor.state.selection.from, to: editor.state.selection.to }
-    setNote(''); setSelection(null); setOverlay('comment')
+    if (!editor?.isEditable || !(editor.state.selection instanceof TextSelection) || editor.state.selection.empty) return
+    setCommentRange({ from: editor.state.selection.from, to: editor.state.selection.to })
+    if (overlay !== 'comment') setNote('')
+    setSelection(null); setShowComments(true); setOverlay('comment')
   }
   function saveComment() {
-    const range = state.current.commentRange
-    if (!range || !note.trim()) return
+    const range = commentRange
+    if (!note.trim() || !canAnchorComment(editor, range)) return
     const id = crypto.randomUUID()
     state.current.comments = [...comments, { id, text: note.trim(), author: 'me', created: new Date().toISOString(), replies: [], resolved: false }]
     editor.chain().setTextSelection(range).setMark('comment', { thread: id }).run()
-    setComments(state.current.comments); setShowComments(true); selectComment(id); setOverlay(''); setNote('')
+    setComments(state.current.comments); setShowComments(true); selectComment(id); setOverlay(''); setNote(''); setSelection(null)
     persist(true)?.catch(() => {})
   }
   async function saveFeedback() {
@@ -510,7 +556,6 @@ function App() {
       case 'find': case 'replace': setQuery(''); setOverlay(action); session.findAt = -1; setFindHits(0); break
       case 'findNext': findAt(query); break
       case 'findPrevious': findAt(query, -1); break
-      case 'copyLink': await send('copy', { text: 'ernest://page/' + encodeURIComponent(active) }); setNotice('Page link copied'); break
       case 'bold': chain().toggleBold().run(); break
       case 'italic': chain().toggleItalic().run(); break
       case 'underline': chain().toggleUnderline().run(); break
@@ -545,7 +590,10 @@ function App() {
       case 'undo': history(); break
       case 'redo': history(true); break
       case 'comment': draftComment(); break
-      case 'comments': setShowComments(!showComments); break
+      case 'comments':
+        setShowComments(!showComments)
+        if (overlay === 'comment') setOverlay('')
+        break
       case 'nextComment': case 'previousComment': {
         const list = comments.filter(item => !item.resolved)
         const i = list.findIndex(item => item.id === selectedComment)
@@ -555,22 +603,7 @@ function App() {
       }
       case 'resolveComment': if (selectedComment) updateComments(comments.map(item => item.id === selectedComment ? { ...item, resolved: !item.resolved } : item)); break
       case 'toggleTodo': if (page) await setTodo(active, !page.todo); break
-      case 'trash': {
-        if (!active) break
-        while (session.saving || session.pendingSave) await persist()
-        if (active !== session.id) break
-        await send('trash', { id: active })
-        const remaining = tabs.filter(id => id !== active && !id.startsWith(active.slice(0, -3) + '/'))
-        const all = await refresh()
-        const next = remaining.at(-1) ?? all.find(el => !el.id.startsWith('feedback/'))?.id
-        state.current.id = ''
-        setActive('')
-        editor.setEditable(false, false)
-        assignTabs(remaining)
-        if (next) await open(next, { newTab: true })
-        else await create()
-        break
-      }
+      case 'trash': await trashPage(active); break
       case 'import': { const ids = await send('import'); await refresh(); if (ids.length) await open(ids[0], { newTab: true }); break }
       case 'export': setOverlay('export'); break
       case 'exportPDF': await exportAs('pdf'); break
@@ -714,9 +747,9 @@ function App() {
     document.querySelector('.palette-row.selected, .slash-row.selected')?.scrollIntoView({ block: 'nearest' })
   }, [chosen, slashChosen])
   useEffect(() => {
-    if (!selectedComment) return
-    document.querySelector('[data-comment-card="' + CSS.escape(selectedComment) + '"]')?.scrollIntoView({ block: 'nearest' })
-  }, [selectedComment])
+    if (overlay === 'comment') document.querySelector('.comment-draft')?.scrollIntoView({ block: 'nearest' })
+    else if (showComments && selectedComment) document.getElementById('comment-' + selectedComment)?.scrollIntoView({ block: 'nearest' })
+  }, [overlay, selectedComment, showComments])
 
   function resultAction(result, newTab = false) {
     if (!result) return
@@ -771,18 +804,64 @@ function App() {
     const id = event.dataTransfer.getData(pageDragType)
     if (visible.some(item => item.id === id && !item.todo)) setTodo(id, true).catch(() => {})
   }
-  function noteKey(event, commit) {
-    if (event.key === 'Enter' && (event.metaKey || (!event.shiftKey && overlay !== 'comment'))) {
-      event.preventDefault()
-      commit()
+  function openContextMenu(event) {
+    event.preventDefault()
+    const target = event.target
+    const tab = target.closest('[data-tab-id]')?.dataset.tabId
+    const pageID = target.closest('[data-page-id]')?.dataset.pageId
+    const input = target.closest('textarea, input:not([type])')
+    const row = (label, action) => ({ label, action })
+    const clipboard = (element, hasSelection) => {
+      const perform = action => () => {
+        element.focus({ preventScroll: true })
+        return send('editCommand', { text: action })
+      }
+      return [
+        ...(hasSelection ? [row('Cut', perform('cut')), row('Copy', perform('copy'))] : []),
+        row('Paste', perform('paste')),
+      ]
     }
+    let items = []
+    if (tab) {
+      items = [
+        row('Close tab', () => closeTab(tab)),
+        ...(tabs.length > 1 ? [row('Close other tabs', () => closeOtherTabs(tab))] : []),
+      ]
+    } else if (pageID) {
+      items = [
+        row('Open page', () => open(pageID)),
+        ...(!tabs.includes(pageID) ? [row('Open in new tab', () => open(pageID, { newTab: true }))] : []),
+        row('New sub-page', () => create(pageID)),
+        row('Delete page', () => trashPage(pageID)),
+      ]
+    } else if (input && !input.disabled && !input.readOnly) {
+      items = clipboard(input, input.selectionStart !== input.selectionEnd)
+    } else if (editor?.isEditable && editor.view.dom.contains(target) && !target.closest('[contenteditable=false]')) {
+      const view = editor.view
+      const { from, to } = view.state.selection
+      const point = view.posAtCoords({ left: event.clientX, top: event.clientY })
+      if (point && (point.pos < from || point.pos > to || view.state.selection instanceof NodeSelection)) {
+        editor.commands.setTextSelection(point.pos)
+      }
+      const selected = view.state.selection instanceof TextSelection && !view.state.selection.empty
+      items = clipboard(view.dom, selected)
+      if (selected) {
+        items.push(null, ...[
+          ['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strike'],
+          ['Inline code', 'code'], ['Hyperlink', 'link'], ['Comment', 'comment'],
+        ].map(([label, action]) => row(label, () => doRun(action))))
+      }
+    }
+    setSelection(null)
+    setSlash(null)
+    setMenu(items.length ? { x: event.clientX, y: event.clientY, items } : null)
   }
   function tree(items, parent = '', depth = 0) {
     return items.filter(item => parentOf(item.id) === parent || (!parent && !items.some(other => other.id === parentOf(item.id)))).map(item => {
       const children = items.some(other => parentOf(other.id) === item.id)
       return <React.Fragment key={item.id}>
-        <div className={'tree-row' + (item.id === active ? ' current' : '')} style={{ '--tree-depth': depth }}>
-          <button className="tree-page" title={item.title} aria-current={item.id === active ? 'page' : undefined} draggable
+        <div className={'tree-row' + (item.id === active ? ' current' : '')} data-page-id={item.id} style={{ '--tree-depth': depth }}>
+          <button className="tree-page" data-tooltip={item.title} aria-current={item.id === active ? 'page' : undefined} draggable
             onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(pageDragType, item.id) }}
             onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
           {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
@@ -796,12 +875,13 @@ function App() {
   const openSidebar = !focus && (sidebar || peek)
   const path = active ? names(active) : []
   const breadcrumb = path.slice(0, -1).map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
-  const shownComments = comments.filter(item => resolved ? item.resolved : !item.resolved)
-  const displayed = shownComments.filter(item => selectedComment ? item.id === selectedComment : true)
-  const commentPane = !focus && showComments && displayed.length > 0
+  const composingComment = overlay === 'comment'
+  const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
+  const commentPane = composingComment || (!focus && showComments && comments.length > 0)
   const hint = splitSearch(query).hint
 
-  return <div className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
+  return <div ref={appRoot} className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} data-context-menu-open={menu ? '' : undefined}
+    onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
     {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
     <header className="topbar" onDoubleClick={event => {
       if (!event.target.closest('button, .tab-slot, .sync')) send('titlebarDoubleClick').catch(() => {})
@@ -816,7 +896,7 @@ function App() {
         }}>
           {(tabPreview ?? tabs).map(id => {
             const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
-            return <div key={id} data-page={id} className="tab-slot">
+            return <div key={id} data-page={id} data-tab-id={id} className="tab-slot">
               <div className={'tab' + (id === active ? ' active' : '') + (id === draggedTab ? ' dragging' : '')} draggable
                 onDragStart={event => {
                   event.dataTransfer.effectAllowed = 'move'
@@ -824,14 +904,17 @@ function App() {
                   tabDrag.current = { id, original: tabs, order: tabs }
                   setDraggedTab(id)
                 }} onDragEnd={() => endTabDrag()}>
-                <button className="tab-name" title={tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
+                <button className="tab-name" data-tooltip={tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
                 <Button icon="close" label="Close" onClick={() => closeTab(id).catch(() => {})} />
               </div>
             </div>
           })}
         </div>
         <Button icon="plus" label="New tab" onClick={() => doRun('newTab')} />
-        <span className="sync" aria-label="Offline" title="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+        <div className="topbar-status">
+          {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
+          <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+        </div>
       </>}
     </header>
     <div className="workspace">
@@ -842,9 +925,9 @@ function App() {
               if (!event.currentTarget.contains(event.relatedTarget)) setTodoTarget(false)
             }} onDrop={dropTodo}>
             <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
-            {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
+            {visible.filter(item => item.todo).map(item => <button key={item.id} data-page-id={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
               try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-            }} title={pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
+            }} data-tooltip={pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
             {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
           </section>
           <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
@@ -861,7 +944,7 @@ function App() {
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
                 {i > 0 && <span aria-hidden="true">{' / '}</span>}
-                <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
+                <button data-tooltip={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
               </React.Fragment>)}
             </nav>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
@@ -878,8 +961,14 @@ function App() {
             }} />
           </article>
           {commentPane && <aside className="comments-pane" aria-label="Comments">
-            <div className="comments-heading">Comments <button onClick={() => { selectComment(null); showResolved(!resolved) }}>{resolved ? 'Open' : 'Resolved'}</button></div>
-            {displayed.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+            <div className="comments-heading">Comments</div>
+            {comments.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+            {composingComment && <div className="comment-card comment-draft">
+              <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
+              <CommentInput autoFocus label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
+              {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
+              <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+            </div>}
           </aside>}
         </div>
       </main>
@@ -891,12 +980,14 @@ function App() {
     {notice && <div className="notice" role="status">{notice}</div>}
     {error && <div className="error" role="alert">{error}<Button icon="close" label="Dismiss" onClick={() => setError('')} /></div>}
 
-    {selection && !overlay && !slash && <div className="selection-toolbar" style={{ left: selection.x, top: selection.y }} onMouseDown={e => e.preventDefault()}>
+    <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
+    {menu && <ContextMenu menu={menu} dismiss={() => setMenu(null)} />}
+    {selection && !overlay && !slash && !menu && <div className="selection-toolbar" style={{ left: selection.x, top: selection.y }} onMouseDown={e => e.preventDefault()}>
       <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
       <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
       <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
       <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
-      <Button icon="link" label="Link" onClick={() => doRun('link')} />
+      <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
       <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
     </div>}
     {slash && !overlay && <div className="slash-menu" style={{ left: slash.x, top: slash.y }} role="listbox" aria-label="Slash commands">
@@ -943,12 +1034,11 @@ function App() {
       {overlay === 'replace' && <><input aria-label="Replacement" placeholder="Replace with…" value={replacement} onChange={e => setReplacement(e.target.value)} />
         <button onClick={() => { const match = matches(query)[state.current.findAt]; if (match) { editor.commands.insertContentAt(match, replacement || ''); findAt(query) } }}>Replace</button></>}
     </div>}
-    {overlay && !['search', 'newTab', 'feedback', 'find', 'replace'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
+    {overlay && !['search', 'newTab', 'feedback', 'find', 'replace', 'comment'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
       <section className="panel modal" role="dialog" aria-label={overlay}>
-        <div className="panel-title">{({ link: 'Add link', comment: 'Comment', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
+        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
           <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
-        {overlay === 'link' && <><input autoFocus aria-label="Link address" placeholder="Paste a link…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
-        {overlay === 'comment' && <><textarea autoFocus aria-label="Comment" placeholder="Leave a comment…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, saveComment)} /><div className="panel-foot"><button className="filled" onClick={saveComment} disabled={!note.trim()}>Post <kbd>⌘ ↵</kbd></button></div></>}
+        {overlay === 'link' && <><input autoFocus aria-label="Hyperlink address" placeholder="Paste a URL…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
         {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
@@ -956,7 +1046,7 @@ function App() {
         {overlay === 'feedbackList' && <div className="modal-options">{pages.filter(item => item.id.startsWith('feedback/')).map(item => <button key={item.id} onClick={async () => { setOverlay(''); try { await open(item.id, { newTab: true }) } catch {} }}>{new Date(item.edited).toLocaleString()}</button>)}{!pages.some(item => item.id.startsWith('feedback/')) && <span>No feedback notes yet.</span>}</div>}
         {overlay === 'shortcuts' && <div className="shortcut-list">{[...commands, ...blocks].filter(item => item[4]).map(item => <div key={item[3]}>{item[0]}<kbd>{item[4]}</kbd></div>)}
           {[['Sidebar', '⌘ \\'], ['New tab', '⌘ T'], ['Tabs', '⌘ 1…9'], ['Find in page', '⌘ F'], ['Undo / Redo', '⌘ Z / ⌘ ⇧ Z'], ['Feedback', '⌃ ⌘ N'], ['Canvas auto layout', '⌘ ⌥ L']].map(([label, key]) => <div key={label}>{label}<kbd>{key}</kbd></div>)}</div>}
-        {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} title={label} key={label}
+        {['textColor', 'highlightColors'].includes(overlay) && <div className="colors">{colors.map((label, i) => <button className={'tint-' + i} aria-label={label} data-tooltip={label} key={label}
           onClick={() => {
             const chain = editor.chain().focus()
             if (overlay === 'textColor') chain.setColor('var(--ink-' + i + ')').run()
@@ -973,6 +1063,74 @@ function Matched({ text, query }) {
   const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1
   return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>
 }
+function ContextMenu({ menu, dismiss }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    const { offsetWidth, offsetHeight } = element
+    const { left, top, origin } = menuPosition(menu, offsetWidth, offsetHeight, innerWidth, innerHeight)
+    Object.assign(element.style, { left: left + 'px', top: top + 'px', transformOrigin: origin })
+  }, [menu])
+  useEffect(() => {
+    const closeOutside = event => { if (!ref.current.contains(event.target)) dismiss() }
+    const keys = event => {
+      if (!['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab'].includes(event.key)) return
+      if (event.key === 'Tab') { dismiss(); return }
+      event.preventDefault()
+      event.stopPropagation()
+      const buttons = [...ref.current.querySelectorAll('button')]
+      const current = buttons.indexOf(document.activeElement)
+      if (event.key === 'Escape') dismiss()
+      else if (event.key === 'Enter') buttons[Math.max(0, current)].click()
+      else {
+        const next = current < 0 ? event.key === 'ArrowUp' ? buttons.length - 1 : 0 :
+          (current + buttons.length + (event.key === 'ArrowUp' ? -1 : 1)) % buttons.length
+        buttons[next].focus()
+      }
+    }
+    window.addEventListener('pointerdown', closeOutside, true)
+    window.addEventListener('keydown', keys, true)
+    window.addEventListener('scroll', closeOutside, true)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('blur', dismiss)
+    return () => {
+      window.removeEventListener('pointerdown', closeOutside, true)
+      window.removeEventListener('keydown', keys, true)
+      window.removeEventListener('scroll', closeOutside, true)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('blur', dismiss)
+    }
+  }, [dismiss])
+  return <div ref={ref} className="context-menu" role="menu" aria-label="Actions" onMouseDown={event => event.preventDefault()}>
+    {menu.items.map((item, i) => item ?
+      <button key={item.label} role="menuitem" tabIndex={-1} onClick={() => {
+        dismiss()
+        Promise.resolve(item.action()).catch(() => {})
+      }}>{item.label}</button> : <div key={i} role="separator" />)}
+  </div>
+}
+function CommentInput({ label, placeholder, value, change, post, autoFocus }) {
+  const input = useRef(null)
+  const pasteCaret = useRef(null)
+  useLayoutEffect(() => {
+    if (pasteCaret.current === null) return
+    input.current.setSelectionRange(pasteCaret.current, pasteCaret.current)
+    pasteCaret.current = null
+  }, [value])
+  return <div className="comment-input">
+    <div aria-hidden="true">{value + ' '}</div>
+    <textarea ref={input} autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
+      value={value} onChange={event => change(singleLineNote(event.target.value))}
+      onPaste={event => pasteSingleLineNote(event, value, (next, caret) => {
+        if (next === value) input.current.setSelectionRange(caret, caret)
+        else {
+          pasteCaret.current = caret
+          change(next)
+        }
+      })}
+      onKeyDown={event => noteKey(event, post, { singleLine: true })} />
+  </div>
+}
 function CommentCard({ item, update }) {
   const [reply, setReply] = useState('')
   function post() {
@@ -980,11 +1138,23 @@ function CommentCard({ item, update }) {
     update({ replies: [...item.replies, reply.trim()] })
     setReply('')
   }
-  return <div className="comment-card" data-comment-card={item.id}>
-    <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label={item.resolved ? 'Reopen' : 'Resolve'} onClick={() => update({ resolved: !item.resolved })} /></div>
-    <div>{item.text}</div>
+  const body = <>
+    <div className="comment-text">{item.text}</div>
     {item.replies.map((text, i) => <div className="comment-reply" key={i}>{text}</div>)}
-    {!item.resolved && <form onSubmit={e => { e.preventDefault(); post() }}><input aria-label="Reply" placeholder="Reply…" value={reply} onChange={e => setReply(e.target.value)} /><button aria-label="Post reply">↵</button></form>}
+  </>
+  return <div className="comment-card" id={'comment-' + item.id}>
+    {item.resolved ? <details>
+      <summary><Icon name="check" size={14} /><span>{item.text}</span><small>Resolved</small><Icon name="arrow" size={12} /></summary>
+      {body}
+      <div className="panel-foot"><button className="comment-post" onClick={() => update({ resolved: false })}>Reopen</button></div>
+    </details> : <>
+      <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
+      {body}
+      <form onSubmit={e => { e.preventDefault(); post() }}>
+        <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
+        <button aria-label="Post reply">↵</button>
+      </form>
+    </>}
   </div>
 }
 

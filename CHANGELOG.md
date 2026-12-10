@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
+- Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.
 - Drag pages into TODO, reorder editor blocks with their handles, and see tabs slide into place as you reorder them.
 - Toggle the sidebar with a slide, open search with ⌘K, and double-click empty space in the top bar to zoom or restore the window.
 - Keep tab widths steady when close buttons appear, and show breadcrumbs only for nested pages.

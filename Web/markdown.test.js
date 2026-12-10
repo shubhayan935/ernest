@@ -1,9 +1,60 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
+import Image from '@tiptap/extension-image'
+import { DOMSerializer } from '@tiptap/pm/model'
 import { markdownExtensions } from './markdown.js'
-import { annotationExtensions, loadAnnotatedMarkdown } from './annotations.js'
-import { snapshot } from './model.js'
+import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
+import { mapCommentRange, snapshot } from './model.js'
+
+test('the editor clipboard serializer preserves link and image titles', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, Image],
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+  })
+  const schema = editor.schema
+  const serializer = DOMSerializer.fromSchema(schema)
+  const link = schema.marks.link.create({ href: 'https://example.com', title: 'Link title' })
+  const image = schema.nodes.image.create({ src: 'https://example.com/image.png', title: 'Image title' })
+  assert.equal(serializer.marks.link(link, true)[1].title, 'Link title')
+  assert.equal(serializer.nodes.image(image)[1].title, 'Image title')
+  editor.destroy()
+})
+
+test('comment drafts cannot post when their mapped text becomes a code block', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Alpha beta' }] }] },
+  })
+  const range = { from: 1, to: 6 }
+  assert.equal(canAnchorComment(editor, range), true)
+  const transaction = editor.state.tr.setBlockType(range.from, range.to, editor.schema.nodes.codeBlock)
+  const mapped = mapCommentRange(range, [transaction])
+  editor.view.dispatch(transaction)
+  assert.deepEqual(mapped, range)
+  assert.equal(canAnchorComment(editor, mapped), false)
+  editor.destroy()
+})
+
+test('comment draft anchoring follows the draft range instead of the editor caret', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Alpha beta' }] },
+      { type: 'codeBlock', content: [{ type: 'text', text: 'Gamma delta' }] },
+    ] },
+  })
+  const paragraph = { from: 1, to: 6 }
+  const code = { from: 13, to: 18 }
+  editor.commands.setTextSelection(code.from)
+  assert.equal(canAnchorComment(editor, paragraph), true)
+  editor.commands.setTextSelection(paragraph.from)
+  assert.equal(canAnchorComment(editor, code), false)
+  editor.destroy()
+})
 
 test('highlight and comment cover exactly the selected text after saving and reopening', () => {
   const text = "I started walking in the mornings because I couldn't think anywhere else. The streets were empty and the light was soft."

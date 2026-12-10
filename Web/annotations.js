@@ -22,6 +22,23 @@ const ErnestTextStyle = TextStyle.extend({ renderMarkdown: (node, h) => h.render
 
 export const annotationExtensions = [ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color, Comment]
 
+export function canAnchorComment(editor, range) {
+  if (!range) return false
+  const { from, to } = range
+  const { doc, schema } = editor.state
+  if (from < 0 || from >= to || to > doc.content.size) return false
+  const mark = schema.marks.comment
+  let canAnchor = false
+  doc.nodesBetween(from, to, (node, _pos, parent) => {
+    if (canAnchor) return false
+    if (node.isInline && parent.type.allowsMarkType(mark)) {
+      canAnchor = !!mark.isInSet(node.marks) || !node.marks.some(other => other.type.excludes(mark))
+    }
+    return !canAnchor
+  })
+  return canAnchor
+}
+
 export function loadAnnotatedMarkdown(editor, { text, marks = [] }) {
   editor.commands.setContent(text || '', { contentType: 'markdown', emitUpdate: false })
   const tr = editor.state.tr

@@ -71,13 +71,13 @@ function Diagram({ value, change }) {
     <div className="diagram-top">
       <span><Icon name="canvas" /> Canvas</span>
       <div>
-        <button title="Add box" aria-label="Add box" onClick={() => add({ x: 35 + 27 * nodes.length, y: 32 + 22 * nodes.length })}><Icon name="plus" /></button>
+        <button data-tooltip="Add box" aria-label="Add box" onClick={() => add({ x: 35 + 27 * nodes.length, y: 32 + 22 * nodes.length })}><Icon name="plus" /></button>
         <select aria-label="Box color" value={selected?.data.color ?? color} onChange={e => {
           const next = Number(e.target.value); setColor(next)
           if (selected) update(nodes.map(node => node.id === selected.id ? { ...node, data: { ...node.data, color: next } } : node), edges)
         }}>{colors.map((label, index) => <option key={label} value={index}>{label}</option>)}</select>
-        <button title="Auto layout" aria-label="Auto layout" onClick={layout}><Icon name="layout" /></button>
-        <button title={full ? 'Exit full screen' : 'Full screen'} aria-label="Canvas full screen" onClick={() => setFull(!full)}><Icon name={full ? 'close' : 'expand'} /></button>
+        <button data-tooltip="Auto layout" aria-label="Auto layout" onClick={layout}><Icon name="layout" /></button>
+        <button data-tooltip={full ? 'Exit full screen' : 'Full screen'} aria-label="Canvas full screen" onClick={() => setFull(!full)}><Icon name={full ? 'close' : 'expand'} /></button>
       </div>
     </div>
     <div className="diagram-flow" onDoubleClick={e => {

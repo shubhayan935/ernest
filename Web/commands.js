@@ -15,7 +15,7 @@ export const blocks = [
   ['Sub-page', 'A page inside this one', 'page', 'newChild', '⌘ ⇧ N', ['nested page']],
   ["Today's date", 'Insert today', 'page', 'date', '', ['calendar']],
   ['Current time', 'Insert the time', 'page', 'time', '', ['clock', 'now']],
-  ['Link', 'Link to a site or page', 'link', 'link', '', ['URL', 'hyperlink']],
+  ['Hyperlink', 'Link to a site or page', 'link', 'link', '', ['URL', 'link']],
   ['Table of contents', 'List of headings', 'list', 'outline', '', ['outline']],
   ['Highlight', 'Mark text in a soft color', 'page', 'highlight', '⌘ ⇧ H', ['mark']],
   ['Text color', 'Color the text', 'page', 'textColor', '', ['red text']],

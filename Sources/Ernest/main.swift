@@ -3,6 +3,13 @@ import ErnestCore
 import WebKit
 import UniformTypeIdentifiers
 
+private final class ErnestWebView: WKWebView {
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        menu.removeAllItems()
+        super.willOpenMenu(menu, with: event)
+    }
+}
+
 @MainActor
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
@@ -93,7 +100,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "ernest")
-        let web = WKWebView(frame: .zero, configuration: configuration)
+        let web = ErnestWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         if #available(macOS 13.3, *) {
@@ -272,8 +279,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             case "Minimize": web.window?.miniaturize(nil)
             default: web.window?.zoom(nil)
             }
-        case "copy": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
+        case "editCommand":
+            switch text {
+            case "cut": NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil)
+            case "copy": NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            case "paste": NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            default: break
+            }
         case "closeWindow": web.window?.performClose(nil)
         case "reveal": NSWorkspace.shared.open(library.root)
         case "openURL":
@@ -361,7 +374,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let format = section("Format")
         add([("Bold", "b", "bold", cmd), ("Italic", "i", "italic", cmd), ("Underline", "u", "underline", cmd),
              ("Strikethrough", "x", "strike", shift), ("Inline Code", "e", "code", cmd), ("Highlight", "h", "highlight", shift),
-             ("Clear Formatting", "\\", "clear", option), ("Link or Search", "k", "search", cmd), ("Duplicate Block", "d", "duplicate", cmd)], to: format)
+             ("Clear Formatting", "\\", "clear", option), ("Hyperlink or Search", "k", "search", cmd), ("Duplicate Block", "d", "duplicate", cmd)], to: format)
         for (i, label) in ["Text", "Heading 1", "Heading 2", "Heading 3", "Checklist", "Bulleted List", "Numbered List", "Quote", "Code Block", "Callout"].enumerated() {
             add([(label, "\(i)", "block\(i)", option)], to: format)
         }
@@ -373,8 +386,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
              ("Canvas Auto Layout", "l", "autoLayout", option), ("All Shortcuts", "/", "shortcuts", cmd)], to: view)
         let navigate = section("Navigate")
         add([("Back", "[", "back", cmd), ("Forward", "]", "forward", cmd),
-             ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift),
-             ("Copy Page Link", "l", "copyLink", cmd)], to: navigate)
+             ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift)], to: navigate)
         for slot in 1...9 {
             add([(slot == 9 ? "Last Tab" : "Tab \(slot)", "\(slot)", "tab\(slot)", cmd)], to: navigate)
         }

@@ -12,6 +12,42 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function isPageOrChild(id, page) {
+  return id === page || id.startsWith(page.slice(0, -3) + '/')
+}
+
+export function removePageFromTrail(trail, index, page) {
+  const retained = trail.filter(id => !isPageOrChild(id, page))
+  const throughCursor = trail.slice(0, index + 1).filter(id => !isPageOrChild(id, page)).length
+  return { trail: retained, index: Math.max(retained.length ? 0 : -1, throughCursor - 1) }
+}
+
+export function mapCommentRange(range, transactions) {
+  if (!range) return null
+  let { from, to } = range
+  for (const { mapping } of transactions) {
+    const start = mapping.mapResult(from, 1)
+    const end = mapping.mapResult(to, -1)
+    if (start.deleted && end.deleted) return null
+    from = start.pos
+    to = end.pos
+    if (from >= to) return null
+  }
+  return { from, to }
+}
+
+export function menuPosition({ x, y }, width, height, viewportWidth, viewportHeight) {
+  const inset = 8
+  const place = (anchor, size, viewport) =>
+    Math.max(inset, Math.min(viewport - size - inset, anchor + size <= viewport - inset ? anchor : anchor - size))
+  const left = place(x, width, viewportWidth)
+  const top = place(y, height, viewportHeight)
+  return {
+    left, top,
+    origin: Math.max(0, Math.min(x - left, width)) + 'px ' + Math.max(0, Math.min(y - top, height)) + 'px',
+  }
+}
+
 export function reorderTabs(tabs, from, target, pastMiddle) {
   const start = tabs.indexOf(from), end = tabs.indexOf(target)
   if (start < 0 || end < 0 || start === end || pastMiddle !== (start < end)) return tabs

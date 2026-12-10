@@ -7,7 +7,7 @@ import { canAnchorComment } from './annotations'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
-import { noteKey } from './noteKeys'
+import { noteKey, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
 import { animatePositions, capturePositions } from './motion'
@@ -1111,7 +1111,8 @@ function CommentInput({ label, placeholder, value, change, post, autoFocus }) {
   return <div className="comment-input">
     <div aria-hidden="true">{value + ' '}</div>
     <textarea autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
-      value={value} onChange={event => change(event.target.value)} onKeyDown={event => noteKey(event, post)} />
+      value={value} onChange={event => change(singleLineNote(event.target.value))}
+      onKeyDown={event => noteKey(event, post, { singleLine: true })} />
   </div>
 }
 function CommentCard({ item, update }) {

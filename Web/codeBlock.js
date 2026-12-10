@@ -1,7 +1,15 @@
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { common, createLowlight } from 'lowlight'
 
-const lowlight = createLowlight(common)
+const highlighter = createLowlight(common)
+const withoutIni = highlighter.listLanguages().filter(language => language !== 'ini')
+const iniLine = /^[ \t]*(?:\[[^\r\n]+\][ \t]*(?:[;#].*)?$|(?:[\w.-]+|"[^"\r\n]+"|'[^'\r\n]+')[ \t]*=)/m
+const lowlight = {
+  ...highlighter,
+  highlightAuto(code) {
+    return highlighter.highlightAuto(code, { subset: iniLine.test(code) ? undefined : withoutIni })
+  },
+}
 const labels = {
   arduino: 'Arduino', bash: 'Bash', c: 'C', cpp: 'C++', csharp: 'C#', css: 'CSS', diff: 'Diff',
   go: 'Go', graphql: 'GraphQL', ini: 'INI', java: 'Java', javascript: 'JavaScript', json: 'JSON',

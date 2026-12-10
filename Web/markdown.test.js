@@ -5,6 +5,7 @@ import Image from '@tiptap/extension-image'
 import { DOMSerializer } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import { markdownExtensions } from './markdown.js'
+import { HighlightedCodeBlock } from './codeBlock.js'
 import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
 import { mapCommentRange, snapshot } from './model.js'
 
@@ -171,4 +172,12 @@ test('code blocks auto-detect syntax and save language overrides in Markdown', (
   assert.equal(chooseLanguage(null), markdown)
   assert.ok(tokens().includes('def'))
   editor.destroy()
+})
+
+test('auto-detection distinguishes short JavaScript snippets from INI', () => {
+  const { highlightAuto } = HighlightedCodeBlock.options.lowlight
+  const javascript = 'const names = ["Ada", "Grace"];\nnames.forEach(name => console.log(`Hello, ${name}!`));'
+  assert.equal(highlightAuto(javascript).data.language, 'javascript')
+  assert.equal(highlightAuto('[settings]\nname=Ernest\nversion=1').data.language, 'ini')
+  assert.equal(highlightAuto('theme=dark\nfont=mono').data.language, 'ini')
 })

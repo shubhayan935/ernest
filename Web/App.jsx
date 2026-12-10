@@ -759,6 +759,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('theme', theme)
+    native('appearance', { text: theme }).catch(() => {})
   }, [theme])
   useEffect(() => {
     if (!notice) return

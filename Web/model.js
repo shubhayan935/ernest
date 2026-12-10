@@ -1,4 +1,4 @@
-export const colors = ['Gray', 'Brown', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Red']
+export const colors = ['Gray', 'Brown', 'Orange', 'Yellow', 'Olive', 'Ink', 'Purple', 'Pink', 'Red']
 
 export function splitSearch(value) {
   const match = /\[([^\]]+)\]/.exec(value)

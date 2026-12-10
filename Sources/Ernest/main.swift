@@ -231,6 +231,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let page = params["id"] as? String ?? ""
         let text = params["text"] as? String ?? ""
         switch action {
+        case "appearance":
+            web.window?.appearance = switch text {
+            case "light": NSAppearance(named: .aqua)
+            case "dark": NSAppearance(named: .darkAqua)
+            default: nil
+            }
+            return NSNull()
         case "updateStatus": return updater.status
         case "checkForUpdates": checkForUpdates(); return NSNull()
         case "configureUpdates":

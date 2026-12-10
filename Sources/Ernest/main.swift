@@ -279,7 +279,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             case "Minimize": web.window?.miniaturize(nil)
             default: web.window?.zoom(nil)
             }
-        case "copy": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
         case "editCommand":
             switch text {
@@ -375,7 +374,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let format = section("Format")
         add([("Bold", "b", "bold", cmd), ("Italic", "i", "italic", cmd), ("Underline", "u", "underline", cmd),
              ("Strikethrough", "x", "strike", shift), ("Inline Code", "e", "code", cmd), ("Highlight", "h", "highlight", shift),
-             ("Clear Formatting", "\\", "clear", option), ("Link or Search", "k", "search", cmd), ("Duplicate Block", "d", "duplicate", cmd)], to: format)
+             ("Clear Formatting", "\\", "clear", option), ("Hyperlink or Search", "k", "search", cmd), ("Duplicate Block", "d", "duplicate", cmd)], to: format)
         for (i, label) in ["Text", "Heading 1", "Heading 2", "Heading 3", "Checklist", "Bulleted List", "Numbered List", "Quote", "Code Block", "Callout"].enumerated() {
             add([(label, "\(i)", "block\(i)", option)], to: format)
         }
@@ -387,8 +386,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
              ("Canvas Auto Layout", "l", "autoLayout", option), ("All Shortcuts", "/", "shortcuts", cmd)], to: view)
         let navigate = section("Navigate")
         add([("Back", "[", "back", cmd), ("Forward", "]", "forward", cmd),
-             ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift),
-             ("Copy Page Link", "l", "copyLink", cmd)], to: navigate)
+             ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift)], to: navigate)
         for slot in 1...9 {
             add([(slot == 9 ? "Last Tab" : "Tab \(slot)", "\(slot)", "tab\(slot)", cmd)], to: navigate)
         }

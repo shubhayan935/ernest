@@ -17,6 +17,12 @@ function Button({ icon, label, onClick, children, ...props }) {
 }
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
+function noteKey(event, commit) {
+  if (event.key === 'Enter' && !event.nativeEvent.isComposing && (event.metaKey || !event.shiftKey)) {
+    event.preventDefault()
+    commit()
+  }
+}
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
 const tabDragType = 'text/x-ernest-tab'
@@ -550,7 +556,6 @@ function App() {
       case 'find': case 'replace': setQuery(''); setOverlay(action); session.findAt = -1; setFindHits(0); break
       case 'findNext': findAt(query); break
       case 'findPrevious': findAt(query, -1); break
-      case 'copyLink': await send('copy', { text: 'ernest://page/' + encodeURIComponent(active) }); setNotice('Page link copied'); break
       case 'bold': chain().toggleBold().run(); break
       case 'italic': chain().toggleItalic().run(); break
       case 'underline': chain().toggleUnderline().run(); break
@@ -799,12 +804,6 @@ function App() {
     const id = event.dataTransfer.getData(pageDragType)
     if (visible.some(item => item.id === id && !item.todo)) setTodo(id, true).catch(() => {})
   }
-  function noteKey(event, commit) {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing && (event.metaKey || !event.shiftKey)) {
-      event.preventDefault()
-      commit()
-    }
-  }
   function openContextMenu(event) {
     event.preventDefault()
     const target = event.target
@@ -849,7 +848,7 @@ function App() {
       if (selected) {
         items.push(null, ...[
           ['Bold', 'bold'], ['Italic', 'italic'], ['Underline', 'underline'], ['Strikethrough', 'strike'],
-          ['Inline code', 'code'], ['Link', 'link'], ['Comment', 'comment'],
+          ['Inline code', 'code'], ['Hyperlink', 'link'], ['Comment', 'comment'],
         ].map(([label, action]) => row(label, () => doRun(action))))
       }
     }
@@ -963,7 +962,7 @@ function App() {
             {comments.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
             {composingComment && <div className="comment-card comment-draft">
               <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
-              <textarea autoFocus aria-label="Comment" placeholder="Leave a comment…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, saveComment)} />
+              <CommentInput autoFocus label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
               {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
               <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
             </div>}
@@ -984,7 +983,7 @@ function App() {
       <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
       <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
       <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
-      <Button icon="link" label="Link" onClick={() => doRun('link')} />
+      <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
       <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
     </div>}
     {slash && !overlay && <div className="slash-menu" style={{ left: slash.x, top: slash.y }} role="listbox" aria-label="Slash commands">
@@ -1033,9 +1032,9 @@ function App() {
     </div>}
     {overlay && !['search', 'newTab', 'feedback', 'find', 'replace', 'comment'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
       <section className="panel modal" role="dialog" aria-label={overlay}>
-        <div className="panel-title">{({ link: 'Add link', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
+        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', feedbackList: 'Feedback notes', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
           <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
-        {overlay === 'link' && <><input autoFocus aria-label="Link address" placeholder="Paste a link…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
+        {overlay === 'link' && <><input autoFocus aria-label="Hyperlink address" placeholder="Paste a URL…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
         {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
@@ -1106,6 +1105,13 @@ function ContextMenu({ menu, dismiss }) {
       }}>{item.label}</button> : <div key={i} role="separator" />)}
   </div>
 }
+function CommentInput({ label, placeholder, value, change, post, autoFocus }) {
+  return <div className="comment-input">
+    <div aria-hidden="true">{value + ' '}</div>
+    <textarea autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
+      value={value} onChange={event => change(event.target.value)} onKeyDown={event => noteKey(event, post)} />
+  </div>
+}
 function CommentCard({ item, update }) {
   const [reply, setReply] = useState('')
   function post() {
@@ -1114,7 +1120,7 @@ function CommentCard({ item, update }) {
     setReply('')
   }
   const body = <>
-    <div>{item.text}</div>
+    <div className="comment-text">{item.text}</div>
     {item.replies.map((text, i) => <div className="comment-reply" key={i}>{text}</div>)}
   </>
   return <div className="comment-card" id={'comment-' + item.id}>
@@ -1125,7 +1131,10 @@ function CommentCard({ item, update }) {
     </details> : <>
       <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
       {body}
-      <form onSubmit={e => { e.preventDefault(); post() }}><input aria-label="Reply" placeholder="Reply…" value={reply} onChange={e => setReply(e.target.value)} /><button aria-label="Post reply">↵</button></form>
+      <form onSubmit={e => { e.preventDefault(); post() }}>
+        <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
+        <button aria-label="Post reply">↵</button>
+      </form>
     </>}
   </div>
 }

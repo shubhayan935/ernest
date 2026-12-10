@@ -155,16 +155,21 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .comment-card summary span:not(.icon){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comment-card details[open] summary{margin-bottom:8px}
 .comment-card details[open] summary .icon:last-child{rotate:90deg}
-.comment-card textarea{display:block;width:100%;min-height:64px;padding:6px;resize:vertical}
 .comment-card :focus-visible{outline:1px solid var(--text2);outline-offset:1px}
+.comment-input{display:grid;min-width:0}
+.comment-input>*{grid-area:1/1;min-width:0;padding:0;border:0;line-height:1.4;white-space:pre-wrap;overflow-wrap:break-word}
+.comment-input>div{visibility:hidden}
+.comment-input textarea{display:block;align-self:stretch;width:100%;background:none;resize:none;overflow:hidden}
+.comment-input textarea:focus-visible{outline:0}
+.comment-text,.comment-reply{white-space:pre-wrap}
 .comment-post{border-radius:4px;background:var(--hover);padding:4px 8px}
 .context-menu{position:fixed;z-index:20;width:178px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:4px;background:var(--bg);box-shadow:var(--shadow);border-radius:8px;animation:pop 130ms var(--ease)}
 .context-menu button{display:block;width:100%;padding:6px 8px;text-align:left;border-radius:4px;font-size:13px}
 .context-menu button:is(:hover,:focus-visible){background:var(--hover);outline:0}
 .context-menu [role=separator]{height:1px;background:var(--border);margin:4px}
 .avatar{width:22px;height:22px;display:grid;place-content:center;background:var(--hover);border-radius:50%;font-size:11px}
-.comment-card form{display:flex;align-items:center;gap:3px;border-top:1px solid var(--border);margin-top:10px;padding-top:6px}
-.comment-card input{border:0;outline:0;flex:1}.comment-reply{margin-top:6px;padding-left:8px;border-left:1px solid var(--border);color:var(--text2)}
+.comment-card form{display:flex;align-items:flex-end;gap:3px;border-top:1px solid var(--border);margin-top:10px;padding-top:6px}
+.comment-card form .comment-input{flex:1}.comment-reply{margin-top:6px;padding-left:8px;border-left:1px solid var(--border);color:var(--text2)}
 .notice,.error{position:fixed;right:18px;bottom:56px;z-index:14;box-shadow:var(--shadow);border-radius:8px;background:var(--bg);padding:9px 12px}
 .error{bottom:98px;max-width:360px;display:flex;align-items:center;gap:8px;color:var(--ink-8)}
 .diagram{margin:16px 0;border:1px solid var(--border);border-radius:8px;background:var(--sidebar);overflow:hidden;font:13px var(--ui);position:relative}

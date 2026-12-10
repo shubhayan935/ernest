@@ -38,6 +38,14 @@ public final class SearchIndex {
         for page in library.pages() { update(page, library: library) }
     }
 
+    public func updateChangedPages(_ pages: [Page], library: Library, indexedAt: inout [String: Date]) {
+        let indexedPages = Set(query("SELECT DISTINCT page FROM documents"))
+        for page in pages where indexedAt[page.id] != page.edited || !indexedPages.contains(page.id) {
+            update(page, library: library)
+            indexedAt[page.id] = page.edited
+        }
+    }
+
     public func update(_ page: Page, library: Library) {
         query("DELETE FROM documents WHERE page=?", [page.id])
         guard let doc = try? library.read(page.id), let markdown = doc["markdown"] as? String else { return }

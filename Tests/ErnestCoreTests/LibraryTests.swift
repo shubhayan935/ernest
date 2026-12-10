@@ -126,6 +126,25 @@ import Testing
     }
 }
 
+@Test func searchReindexesARestoredPageWithAnUnchangedModificationDate() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let id = try library.create(title: "Orchard", markdown: "Apple and pear")
+    let index = try SearchIndex(at: root.appendingPathComponent(".search.sqlite"))
+    var indexedAt: [String: Date] = [:]
+    index.updateChangedPages(library.pages(), library: library, indexedAt: &indexedAt)
+    let originalDate = try #require(indexedAt[id])
+    let deleted = try #require(try library.remove(id))
+    defer { try? FileManager.default.removeItem(at: deleted) }
+    index.rebuild(library)
+    #expect(index.search("", hint: nil).isEmpty)
+    try FileManager.default.moveItem(at: deleted.appendingPathComponent(id), to: library.url(id))
+    #expect(library.pages().first?.edited == originalDate)
+    index.updateChangedPages(library.pages(), library: library, indexedAt: &indexedAt)
+    #expect(index.search("", hint: nil).map(\.page) == [id])
+}
+
 @Test func hintsPrioritizeWithoutFilteringLexicalResults() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

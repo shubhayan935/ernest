@@ -171,10 +171,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     private func search(_ params: [String: Any], hint: Hint?) -> [String: Any] {
         let pages = library.pages()
-        for page in pages where indexedAt[page.id] != page.edited {
-            index.update(page, library: library)
-            indexedAt[page.id] = page.edited
-        }
+        index.updateChangedPages(pages, library: library, indexedAt: &indexedAt)
         let hits = index.search(params["query"] as? String ?? "", hint: hint)
         return ["hits": encoded(hits), "hint": hint.map { h in
             let labels = h.filter?.kinds.map { $0.capitalized } ?? []

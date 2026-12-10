@@ -612,7 +612,7 @@ function App() {
         break
       }
       case 'search': {
-        const next = searchCommand(overlay, editor.isFocused ? editor.state.selection : null)
+        const next = searchCommand(overlay, editor.isFocused ? editor : null)
         if (next === 'close') { setOverlay(''); editor.commands.focus() }
         else if (next === 'link') setLink()
         else { setQuery(''); setOverlay('search') }

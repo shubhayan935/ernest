@@ -40,9 +40,8 @@ export const commands = [
 ]
 export const vectors = entries => entries.map(([title, description, , , , alternatives]) => [title, description, ...alternatives].filter(Boolean))
 
-export function searchCommand(overlay, selection) {
+export function searchCommand(overlay, editor) {
   if (overlay === 'search') return 'close'
-  if (!selection || selection.empty) return 'open'
-  const hasText = selection.ranges.some(({ $from, $to }) => $from.doc.textBetween($from.pos, $to.pos).trim())
-  return hasText ? 'link' : 'open'
+  if (!editor || editor.state.selection.empty) return 'open'
+  return editor.can().setLink({ href: 'https://example.com' }) ? 'link' : 'open'
 }

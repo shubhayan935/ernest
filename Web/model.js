@@ -16,6 +16,11 @@ export function isPageOrChild(id, page) {
   return id === page || id.startsWith(page.slice(0, -3) + '/')
 }
 
+export function todoDropPage(pages, drag, enabled) {
+  if (!drag || drag.fromTodo === enabled) return
+  return pages.find(page => page.id === drag.id && Boolean(page.todo) !== enabled)?.id
+}
+
 export function removePageFromTrail(trail, index, page) {
   const retained = trail.filter(id => !isPageOrChild(id, page))
   const throughCursor = trail.slice(0, index + 1).filter(id => !isPageOrChild(id, page)).length

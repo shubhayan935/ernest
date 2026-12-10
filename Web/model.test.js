@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, splitSearch, todoDropPage } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -11,6 +11,17 @@ test('bracket hints are separate from search words', () => {
 test('a nested document points to its parent page', () => {
   assert.equal(parentOf('Drafts/Essays/Walking.md'), 'Drafts/Essays.md')
   assert.equal(parentOf('Drafts.md'), '')
+})
+
+test('sidebar drops change TODO membership only when coming from the opposite section', () => {
+  const pages = [{ id: 'A.md', todo: false }, { id: 'B.md', todo: true }]
+  assert.equal(todoDropPage(pages, { id: 'A.md', fromTodo: false }, true), 'A.md')
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: true }, false), 'B.md')
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: false }, false), undefined)
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: false }, true), undefined)
+  assert.equal(todoDropPage(pages, { id: 'B.md', fromTodo: true }, true), undefined)
+  assert.equal(todoDropPage(pages, { id: 'Missing.md', fromTodo: false }, true), undefined)
+  assert.equal(todoDropPage(pages, null, true), undefined)
 })
 
 test('deleting a page affects its own tabs and descendants, not similar names', () => {

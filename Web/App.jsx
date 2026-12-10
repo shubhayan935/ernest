@@ -9,7 +9,7 @@ import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
-import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
@@ -40,7 +40,7 @@ function App() {
   const [tabs, setTabs] = useState([])
   const [tabPreview, setTabPreview] = useState(null)
   const [draggedTab, setDraggedTab] = useState('')
-  const [todoTarget, setTodoTarget] = useState(false)
+  const [pageDropTarget, setPageDropTarget] = useState(null)
   const [active, setActive] = useState('')
   const [title, setTitle] = useState('')
   const [sidebar, showSidebar] = useState(false)
@@ -90,6 +90,7 @@ function App() {
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
+  const pageDrag = useRef(null)
   const appRoot = useRef(null)
   const updateAnchor = useRef(null)
   const tooltip = useRef(null)
@@ -747,15 +748,18 @@ function App() {
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
+    const openPage = e => app.current.open(e.detail).catch(() => {})
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
     const flush = e => { e.detail.flush = callbacks.current.flushForQuit() }
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
+    window.addEventListener('ernest-open-page', openPage)
     window.addEventListener('ernest-reload', reload)
     window.addEventListener('ernest-flush', flush)
     editor.on('canvasUpdate', canvas)
     return () => {
       window.removeEventListener('ernest-command', command)
+      window.removeEventListener('ernest-open-page', openPage)
       window.removeEventListener('ernest-reload', reload)
       window.removeEventListener('ernest-flush', flush)
       editor.off('canvasUpdate', canvas)
@@ -864,18 +868,39 @@ function App() {
     setTabPreview(null)
     setDraggedTab('')
   }
-  function dragOverTodo(event) {
-    if (!event.dataTransfer.types.includes(pageDragType)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setTodoTarget(true)
+  function startPageDrag(event, item, fromTodo, row) {
+    pageDrag.current = { id: item.id, fromTodo }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(pageDragType, item.id)
+    const { left, top, width, height } = row.getBoundingClientRect()
+    const preview = document.createElement('div')
+    preview.className = 'page-drag-preview'
+    preview.textContent = item.title
+    preview.setAttribute('aria-hidden', 'true')
+    Object.assign(preview.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' })
+    document.body.append(preview)
+    event.dataTransfer.setDragImage(preview, Math.max(0, Math.min(event.clientX - left, width)), height / 2)
+    requestAnimationFrame(() => preview.remove())
   }
-  function dropTodo(event) {
-    if (!event.dataTransfer.types.includes(pageDragType)) return
+  function endPageDrag() {
+    pageDrag.current = null
+    setPageDropTarget(null)
+  }
+  function dragOverPageSection(event, enabled) {
+    if (!event.dataTransfer.types.includes(pageDragType) || !todoDropPage(visible, pageDrag.current, enabled)) return
     event.preventDefault()
-    setTodoTarget(false)
-    const id = event.dataTransfer.getData(pageDragType)
-    if (visible.some(item => item.id === id && !item.todo)) setTodo(id, true).catch(() => {})
+    event.dataTransfer.dropEffect = 'move'
+    setPageDropTarget(enabled)
+  }
+  function leavePageSection(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setPageDropTarget(null)
+  }
+  function dropOnPageSection(event, enabled) {
+    const id = todoDropPage(visible, pageDrag.current, enabled)
+    if (!id || event.dataTransfer.getData(pageDragType) !== id) return
+    event.preventDefault()
+    endPageDrag()
+    setTodo(id, enabled).catch(() => {})
   }
   function openContextMenu(event) {
     event.preventDefault()
@@ -935,8 +960,8 @@ function App() {
       return <React.Fragment key={item.id}>
         <div className={'tree-row' + (item.id === active ? ' current' : '')} data-page-id={item.id} style={{ '--tree-depth': depth }}>
           <button className="tree-page" data-tooltip={item.title} aria-current={item.id === active ? 'page' : undefined} draggable
-            onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(pageDragType, item.id) }}
-            onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><span>{item.title}</span></button>
+            onDragStart={event => startPageDrag(event, item, false, event.currentTarget.parentElement)}
+            onDragEnd={endPageDrag} onClick={() => open(item.id).catch(() => {})}><span>{item.title}</span></button>
           {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
             onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
         </div>
@@ -1014,18 +1039,26 @@ function App() {
     <div className="workspace">
       <div className={'sidebar-shell' + (peek && !sidebar && !focus ? ' peek' : '')}>
         <aside className="sidebar" inert={!openSidebar} onMouseLeave={() => setPeek(false)}>
-          <section className={'todo-section' + (todoTarget ? ' drop-target' : '')} aria-label="TODO"
-            onDragOver={dragOverTodo} onDragLeave={event => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setTodoTarget(false)
-            }} onDrop={dropTodo}>
+          <section className={'todo-section' + (pageDropTarget === true ? ' drop-target' : '')} aria-label="TODO"
+            onDragOver={event => dragOverPageSection(event, true)} onDragLeave={leavePageSection} onDrop={event => dropOnPageSection(event, true)}>
             <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
-            {visible.filter(item => item.todo).map(item => <button key={item.id} data-page-id={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
-              try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-            }} data-tooltip={pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
+            {visible.filter(item => item.todo).map(item => <div key={item.id} data-page-id={item.id} className={'side-action' + (active === item.id ? ' current' : '')}>
+              <button type="button" className="side-check" role="checkbox" aria-checked="true" aria-label={item.title + ' TODO'}
+                onClick={() => setTodo(item.id, false).catch(() => {})}><Icon name="checkbox" size={19} /></button>
+              <button type="button" className="side-page" draggable onDragStart={event => startPageDrag(event, item, true, event.currentTarget.parentElement)}
+                onDragEnd={endPageDrag} onClick={async () => {
+                  try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
+                }} data-tooltip={pin === item.id ? item.title + ' — In menu bar' : item.title}>
+                <span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}
+              </button>
+            </div>)}
             {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
           </section>
-          <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
-          <div className="side-list">{tree(visible)}</div>
+          <section className={'pages-section' + (pageDropTarget === false ? ' drop-target' : '')} aria-label="Pages"
+            onDragOver={event => dragOverPageSection(event, false)} onDragLeave={leavePageSection} onDrop={event => dropOnPageSection(event, false)}>
+            <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
+            <div className="side-list">{tree(visible)}</div>
+          </section>
         </aside>
       </div>
       <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>

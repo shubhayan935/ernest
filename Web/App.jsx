@@ -7,7 +7,8 @@ import { canAnchorComment } from './annotations'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, vectors } from './commands'
 import { handleHistoryKey } from './historyKeys'
-import { colors, parentOf, snapshot, splitSearch, isPageOrChild, mapCommentRange, menuPosition, removePageFromTrail } from './model'
+import { colors, isPageOrChild, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, snapshot, splitSearch } from './model'
+import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import './style.css'
 
@@ -17,10 +18,24 @@ function Button({ icon, label, onClick, children, ...props }) {
 function names(id) { return id.replace(/\.md$/i, '').split('/') }
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
+const pageDragType = 'text/x-ernest-page'
+const tabDragType = 'text/x-ernest-tab'
+
+function blockElements(view) {
+  const entries = []
+  view.state.doc.forEach((node, pos) => {
+    const element = view.nodeDOM(pos)
+    if (element instanceof HTMLElement) entries.push([node, element])
+  })
+  return entries
+}
 
 function App() {
   const [pages, setPages] = useState([])
   const [tabs, setTabs] = useState([])
+  const [tabPreview, setTabPreview] = useState(null)
+  const [draggedTab, setDraggedTab] = useState('')
+  const [todoTarget, setTodoTarget] = useState(false)
   const [active, setActive] = useState('')
   const [title, setTitle] = useState('')
   const [sidebar, showSidebar] = useState(false)
@@ -58,6 +73,17 @@ function App() {
   const titleInput = useRef(null)
   const imageInput = useRef(null)
   const scroller = useRef(null)
+  const tabStrip = useRef(null)
+  const tabPositions = useRef(null)
+  const tabDrag = useRef(null)
+
+  function tabElements() {
+    return Array.from(tabStrip.current?.children ?? [], slot => [slot.dataset.page, slot.firstElementChild])
+  }
+  useLayoutEffect(() => {
+    animatePositions(tabPositions.current, tabElements(), 'left')
+    tabPositions.current = null
+  }, [tabs, tabPreview])
 
   const editor = useEditor({
     extensions,
@@ -72,8 +98,15 @@ function App() {
         files.forEach(file => app.current.addImage(file))
         return true
       },
-      handleDrop(_view, event, _slice, moved) {
-        if (moved) return false
+      handleDrop(view, event, _slice, moved) {
+        if (moved) {
+          const doc = view.state.doc
+          const before = capturePositions(blockElements(view), 'top')
+          if (before) requestAnimationFrame(() => {
+            if (!view.isDestroyed && view.state.doc !== doc) animatePositions(before, blockElements(view), 'top')
+          })
+          return false
+        }
         const files = [...(event.dataTransfer?.files ?? [])].filter(file => file.type.startsWith('image/'))
         if (!files.length) return false
         files.forEach(file => app.current.addImage(file))
@@ -110,8 +143,13 @@ function App() {
 
   function inspect() {
     if (!editor || state.current.loading) return
+    if (editor.view.dragging) {
+      setSelection(null)
+      setSlash(null)
+      return
+    }
     const { from, to, empty, $from } = editor.state.selection
-    if (!empty && !(editor.state.selection instanceof NodeSelection)) {
+    if (!empty && editor.state.selection instanceof TextSelection) {
       const a = editor.view.coordsAtPos(from), b = editor.view.coordsAtPos(to)
       setSelection({ from, to, x: Math.max(145, Math.min(innerWidth - 145, (a.left + b.right) / 2)), y: Math.max(46, Math.min(a.top, b.top) - 39) })
     } else setSelection(null)
@@ -292,6 +330,7 @@ function App() {
     }
   }
   function assignTabs(next) {
+    tabPositions.current ??= capturePositions(tabElements(), 'left')
     state.current.tabs = next
     setTabs(next)
   }
@@ -363,10 +402,9 @@ function App() {
     if (next) await open(next, { newTab: true })
     else await create()
   }
-  async function toggleTodo() {
-    if (!page) return
-    await send('todo', { id: active, enabled: !page.todo })
-    if (page.todo && pin === active) setPin('')
+  async function setTodo(id, enabled) {
+    await send('todo', { id, enabled })
+    if (!enabled) setPin(current => current === id ? '' : current)
     await refresh()
   }
 
@@ -559,7 +597,7 @@ function App() {
         break
       }
       case 'resolveComment': if (selectedComment) updateComments(comments.map(item => item.id === selectedComment ? { ...item, resolved: !item.resolved } : item)); break
-      case 'toggleTodo': await toggleTodo(); break
+      case 'toggleTodo': if (page) await setTodo(active, !page.todo); break
       case 'trash': await trashPage(active); break
       case 'import': { const ids = await send('import'); await refresh(); if (ids.length) await open(ids[0], { newTab: true }); break }
       case 'export': setOverlay('export'); break
@@ -725,11 +763,41 @@ function App() {
       e.preventDefault(); setQuery(splitSearch(query).query)
     }
   }
-  function moveTab(from, to) {
-    if (!from || from === to || !tabs.includes(from)) return
-    const list = tabs.filter(item => item !== from)
-    list.splice(tabs.indexOf(to), 0, from)
-    assignTabs(list)
+  function previewTab(event) {
+    const drag = tabDrag.current
+    if (!drag) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const slot = event.target.closest('.tab-slot')
+    if (!slot) return
+    const { left, width } = slot.getBoundingClientRect()
+    const next = reorderTabs(drag.order, drag.id, slot.dataset.page, event.clientX > left + width / 2)
+    if (next === drag.order) return
+    tabPositions.current ??= capturePositions(tabElements(), 'left')
+    drag.order = next
+    setTabPreview(next)
+  }
+  function endTabDrag(commit = false) {
+    const drag = tabDrag.current
+    if (!drag) return
+    tabPositions.current ??= capturePositions(tabElements(), 'left')
+    if (commit && state.current.tabs === drag.original) assignTabs(drag.order)
+    tabDrag.current = null
+    setTabPreview(null)
+    setDraggedTab('')
+  }
+  function dragOverTodo(event) {
+    if (!event.dataTransfer.types.includes(pageDragType)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setTodoTarget(true)
+  }
+  function dropTodo(event) {
+    if (!event.dataTransfer.types.includes(pageDragType)) return
+    event.preventDefault()
+    setTodoTarget(false)
+    const id = event.dataTransfer.getData(pageDragType)
+    if (visible.some(item => item.id === id && !item.todo)) setTodo(id, true).catch(() => {})
   }
   function noteKey(event, commit) {
     if (event.key === 'Enter' && !event.nativeEvent.isComposing && (event.metaKey || !event.shiftKey)) {
@@ -794,7 +862,9 @@ function App() {
       const children = items.some(other => parentOf(other.id) === item.id)
       return <React.Fragment key={item.id}>
         <div className={'tree-row' + (item.id === active ? ' current' : '')} data-page-id={item.id} style={{ '--tree-depth': depth }}>
-          <button className="tree-page" title={menu ? undefined : item.title} aria-current={item.id === active ? 'page' : undefined} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
+          <button className="tree-page" title={menu ? undefined : item.title} aria-current={item.id === active ? 'page' : undefined} draggable
+            onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData(pageDragType, item.id) }}
+            onDragEnd={() => setTodoTarget(false)} onClick={() => open(item.id).catch(() => {})}><Icon name="page" size={19} /><span>{item.title}</span></button>
           {children && <button className="tree-caret" aria-label={(collapsed.has(item.id) ? 'Expand ' : 'Collapse ') + item.title} aria-expanded={!collapsed.has(item.id)}
             onClick={() => setCollapsed(old => { const set = new Set(old); if (set.has(item.id)) set.delete(item.id); else set.add(item.id); return set })}><Icon name={collapsed.has(item.id) ? 'arrow' : 'down'} size={12} /></button>}
         </div>
@@ -805,7 +875,7 @@ function App() {
 
   const openSidebar = !focus && (sidebar || peek)
   const path = active ? names(active) : []
-  const breadcrumb = path.map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
+  const breadcrumb = path.slice(0, -1).map((name, i) => ({ name, id: path.slice(0, i + 1).join('/') + '.md' }))
   const composingComment = overlay === 'comment'
   const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
   const commentPane = composingComment || (!focus && showComments && comments.length > 0)
@@ -813,18 +883,30 @@ function App() {
 
   return <div className={'app' + (focus ? ' focus' : sidebar ? ' sidebar-open' : '')} onContextMenuCapture={openContextMenu} style={{ '--writing-width': [540, 700, 880][width] + 'px', '--writing-size': fontSize + 'px' }}>
     {!focus && <div className="left-target" onMouseEnter={() => !sidebar && setPeek(true)} />}
-    <header className="topbar">
+    <header className="topbar" onDoubleClick={event => {
+      if (!event.target.closest('button, .tab-slot, .sync')) send('titlebarDoubleClick').catch(() => {})
+    }}>
       <div className="window-space" />
       {!focus && <>
         <Button icon="sidebar" label="Sidebar" onClick={() => doRun('sidebar')} />
-        <div className="tabs" aria-label="Tabs">
-          {tabs.map(id => {
+        <div ref={tabStrip} className="tabs" aria-label="Tabs" onDragOver={previewTab} onDrop={event => {
+          if (!tabDrag.current) return
+          event.preventDefault()
+          endTabDrag(true)
+        }}>
+          {(tabPreview ?? tabs).map(id => {
             const tabTitle = pages.find(item => item.id === id)?.title ?? names(id).at(-1)
-            return <div key={id} className={'tab' + (id === active ? ' active' : '')} data-tab-id={id} draggable
-              onDragStart={event => event.dataTransfer.setData('text/x-ernest-tab', id)} onDragOver={event => event.preventDefault()}
-              onDrop={event => { event.preventDefault(); moveTab(event.dataTransfer.getData('text/x-ernest-tab'), id) }}>
-              <button className="tab-name" title={menu ? undefined : tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
-              <Button icon="close" label="Close" title={menu ? undefined : 'Close'} onClick={() => closeTab(id).catch(() => {})} />
+            return <div key={id} data-page={id} data-tab-id={id} className="tab-slot">
+              <div className={'tab' + (id === active ? ' active' : '') + (id === draggedTab ? ' dragging' : '')} draggable
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData(tabDragType, id)
+                  tabDrag.current = { id, original: tabs, order: tabs }
+                  setDraggedTab(id)
+                }} onDragEnd={() => endTabDrag()}>
+                <button className="tab-name" title={menu ? undefined : tabTitle} onClick={() => open(id, { newTab: true }).catch(() => {})}>{tabTitle}</button>
+                <Button icon="close" label="Close" title={menu ? undefined : 'Close'} onClick={() => closeTab(id).catch(() => {})} />
+              </div>
             </div>
           })}
         </div>
@@ -834,16 +916,22 @@ function App() {
       </>}
     </header>
     <div className="workspace">
-      {openSidebar && <aside className={'sidebar' + (peek && !sidebar ? ' peek' : '')} onMouseLeave={() => setPeek(false)}>
-        <button className="side-action" onClick={() => { setQuery(''); setOverlay('search') }}><Icon name="search" size={19} /> Search</button>
-        <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
-        {visible.filter(item => item.todo).map(item => <button key={item.id} className={'side-action' + (active === item.id ? ' current' : '')} data-page-id={item.id} onClick={async () => {
-          try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
-        }} title={menu ? undefined : pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
-        {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
-        <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
-        <div className="side-list">{tree(visible)}</div>
-      </aside>}
+      <div className={'sidebar-shell' + (peek && !sidebar && !focus ? ' peek' : '')}>
+        <aside className="sidebar" inert={!openSidebar} onMouseLeave={() => setPeek(false)}>
+          <section className={'todo-section' + (todoTarget ? ' drop-target' : '')} aria-label="TODO"
+            onDragOver={dragOverTodo} onDragLeave={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setTodoTarget(false)
+            }} onDrop={dropTodo}>
+            <div className="side-heading"><span>TODO</span>{page && <Button icon={page.todo ? 'check' : 'plus'} label={page.todo ? 'Remove TODO' : 'Add TODO'} onClick={() => doRun('toggleTodo')} />}</div>
+            {visible.filter(item => item.todo).map(item => <button key={item.id} data-page-id={item.id} className={'side-action' + (active === item.id ? ' current' : '')} onClick={async () => {
+              try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
+            }} title={menu ? undefined : pin === item.id ? item.title + ' — In menu bar' : item.title}><Icon name="checkbox" size={19} /><span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}</button>)}
+            {!visible.some(item => item.todo) && <p className="side-empty">No TODO pages</p>}
+          </section>
+          <div className="side-heading"><span>Pages</span><Button icon="plus" label="New page" onClick={() => doRun('newPage')} /></div>
+          <div className="side-list">{tree(visible)}</div>
+        </aside>
+      </div>
       <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
       <main ref={scroller} className={'scroll' + (commentPane ? ' with-comments' : '')} onScroll={() => {
         if (selection) setSelection(null)
@@ -851,10 +939,10 @@ function App() {
       }}>
         <div className="page-area">
           <article>
-            {!focus && <nav className="breadcrumbs" aria-label="Breadcrumbs">
+            {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <React.Fragment key={item.id}>
                 {i > 0 && <span aria-hidden="true">{' / '}</span>}
-                {item.id === active ? <span aria-current="page">{title}</span> : <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>}
+                <button title={item.name} onClick={() => open(item.id).catch(() => {})}>{item.name}</button>
               </React.Fragment>)}
             </nav>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
@@ -862,7 +950,13 @@ function App() {
               onBlur={() => rename().catch(() => {})}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
             />
-            <EditorContent editor={editor} className="writing" />
+            <EditorContent editor={editor} className="writing" onDragStart={event => {
+              if (!event.target.closest('.block-grip') || !editor.view.dragging) return
+              event.dataTransfer.setData('text/x-ernest-block', 'block')
+              event.dataTransfer.effectAllowed = 'move'
+            }} onDragEnd={event => {
+              if (event.target.closest('.block-grip')) editor.view.dragging = null
+            }} />
           </article>
           {commentPane && <aside className="comments-pane" aria-label="Comments">
             <div className="comments-heading">Comments</div>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mapping, StepMap } from '@tiptap/pm/transform'
-import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, splitSearch } from './model.js'
+import { deleteCanvasSelection, isPageOrChild, layoutCanvas, mapCommentRange, menuPosition, parentOf, removePageFromTrail, reorderTabs, splitSearch } from './model.js'
 
 test('bracket hints are separate from search words', () => {
   assert.deepEqual(splitSearch('[discussion] apple'), { query: 'apple', hint: 'discussion' })
@@ -38,6 +38,15 @@ test('draft anchors follow text edits without absorbing boundary insertions or r
   const anchor = { from: 3, to: 8 }
   assert.deepEqual(mapCommentRange(anchor, [map([1, 0, 2]), map([5, 0, 1], [11, 0, 2])]), { from: 6, to: 11 })
   assert.equal(mapCommentRange(anchor, [map([3, 5, 2])]), null)
+})
+
+test('tabs move only once the drag crosses the target midpoint in its direction', () => {
+  const tabs = ['a', 'b', 'c']
+  assert.equal(reorderTabs(tabs, 'a', 'b', false), tabs)
+  assert.deepEqual(reorderTabs(tabs, 'a', 'b', true), ['b', 'a', 'c'])
+  assert.equal(reorderTabs(tabs, 'c', 'a', true), tabs)
+  assert.deepEqual(reorderTabs(tabs, 'c', 'a', false), ['c', 'a', 'b'])
+  assert.equal(reorderTabs(tabs, 'x', 'b', true), tabs)
 })
 
 test('canvas deletion removes selected boxes and their connections together', () => {

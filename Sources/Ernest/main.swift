@@ -273,6 +273,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             let operation = web.printOperation(with: printInfo)
             if let window = web.window { operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil) }
         case "fullscreen": web.window?.toggleFullScreen(nil)
+        case "titlebarDoubleClick":
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "None": break
+            case "Minimize": web.window?.miniaturize(nil)
+            default: web.window?.zoom(nil)
+            }
         case "copy": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
         case "editCommand":

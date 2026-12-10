@@ -40,25 +40,35 @@ test('single-line notes replace pasted line breaks with spaces', () => {
 })
 
 test('multiline comment paste replaces the selection and places the caret after the insertion', () => {
-  const input = {
-    value: 'Before old after',
-    selectionStart: 7,
-    selectionEnd: 10,
-    setRangeText(text, start, end, mode) {
-      assert.deepEqual([text, start, end, mode], ['new words', 7, 10, 'end'])
-      this.value = this.value.slice(0, start) + text + this.value.slice(end)
-      this.selectionStart = this.selectionEnd = start + text.length
-    },
-  }
-  let value
+  const input = Object.freeze({ value: 'Before old after', selectionStart: 7, selectionEnd: 10 })
+  let replacement
   const event = {
     clipboardData: { getData: () => 'new\nwords' },
     currentTarget: input,
     preventDefault() { this.defaultPrevented = true },
   }
-  pasteSingleLineNote(event, next => { value = next })
+  pasteSingleLineNote(event, input.value, (...args) => { replacement = args })
   assert.equal(event.defaultPrevented, true)
-  assert.equal(value, 'Before new words after')
-  assert.equal(input.selectionStart, 16)
-  assert.equal(input.selectionEnd, 16)
+  assert.deepEqual(replacement, ['Before new words after', 16])
+})
+
+test('multiline paste leaves the textarea value for React to update so edits back to the original are detected', () => {
+  const original = 'Before after'
+  const input = {
+    value: original, selectionStart: 7, selectionEnd: 7,
+    setRangeText() { assert.fail('paste must not mutate the controlled value') },
+  }
+  let trackedValue = original
+  let draft = original
+  pasteSingleLineNote({
+    clipboardData: { getData: () => 'new\nwords ' },
+    currentTarget: input,
+    preventDefault() {},
+  }, draft, next => { draft = next })
+  // React updates its tracker when it writes a controlled value to the DOM.
+  if (draft !== input.value) input.value = trackedValue = draft
+  assert.equal(trackedValue, 'Before new words after')
+  input.value = original
+  if (input.value !== trackedValue) draft = input.value
+  assert.equal(draft, original)
 })

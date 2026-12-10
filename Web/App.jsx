@@ -1108,11 +1108,24 @@ function ContextMenu({ menu, dismiss }) {
   </div>
 }
 function CommentInput({ label, placeholder, value, change, post, autoFocus }) {
+  const input = useRef(null)
+  const pasteCaret = useRef(null)
+  useLayoutEffect(() => {
+    if (pasteCaret.current === null) return
+    input.current.setSelectionRange(pasteCaret.current, pasteCaret.current)
+    pasteCaret.current = null
+  }, [value])
   return <div className="comment-input">
     <div aria-hidden="true">{value + ' '}</div>
-    <textarea autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
+    <textarea ref={input} autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
       value={value} onChange={event => change(singleLineNote(event.target.value))}
-      onPaste={event => pasteSingleLineNote(event, change)}
+      onPaste={event => pasteSingleLineNote(event, value, (next, caret) => {
+        if (next === value) input.current.setSelectionRange(caret, caret)
+        else {
+          pasteCaret.current = caret
+          change(next)
+        }
+      })}
       onKeyDown={event => noteKey(event, post, { singleLine: true })} />
   </div>
 }

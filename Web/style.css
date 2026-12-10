@@ -259,12 +259,11 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .diagram-top,.diagram-bottom{display:flex;align-items:center;padding:6px 10px;color:var(--text2);gap:6px}
 .diagram-top{justify-content:space-between;border-bottom:1px solid var(--border)}
 .diagram-top>span,.diagram-top>div{display:flex;gap:5px;align-items:center}.diagram-top button{display:grid;place-items:center;border-radius:4px;width:26px;height:24px}
-.diagram-top select{font-size:12px}
 .diagram-bottom{border-top:1px solid var(--border);font-size:11px}
 .diagram-flow{height:276px;background-image:radial-gradient(var(--border) 1px,transparent 1px);background-size:16px 16px}.diagram-full .diagram-flow{height:auto;flex:1}
 .diagram-empty{position:absolute;top:45%;width:100%;text-align:center;color:var(--text2);pointer-events:none}
 .diagram-box{min-width:100%;min-height:100%;height:100%;border:1px solid color-mix(in srgb,currentColor 31%,transparent);border-radius:6px}
-.diagram-box textarea{display:block;background:none;border:0;outline:0;resize:none;padding:10px;width:100%;height:100%;text-align:center;font:15px/1.35 var(--serif)}
+.diagram-box textarea{display:block;background:none;border:0;outline:0;resize:none;padding:10px;width:100%;height:100%;text-align:center;font:15px/1.35 var(--serif);caret-color:var(--text)}
 .react-flow__node-box{width:176px;height:70px}
 .diagram .react-flow{--xy-selection-background-color:var(--selection);--xy-selection-border:1px dotted var(--accent);--xy-resize-background-color:var(--accent);--xy-edge-stroke-selected:var(--accent);--xy-connectionline-stroke:var(--accent)}
 .react-flow__handle{width:7px;height:7px;background:var(--text2);border:1px solid var(--bg)}

@@ -4,6 +4,7 @@
 
 - Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.
 - Warm Ink brings charcoal accents to light mode and off-white accents to dark mode across the app.
+- Canvas boxes show a typing cursor as soon as you add them. Drag an arrow onto empty canvas to add a connected box; existing box colors are preserved without a toolbar color picker.
 
 - Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
 - Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.

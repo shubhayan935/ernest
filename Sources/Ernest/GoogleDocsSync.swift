@@ -89,6 +89,7 @@ final class GoogleDocsSync {
         func move<Value>(_ values: inout [String: Value], _ from: String, _ to: String) {
             if let value = values.removeValue(forKey: from) { values[to] = value }
         }
+        for (id, path) in renames { if let to = map(path) { renames[id] = to } }
         for id in Set(states.keys).union(pending) {
             guard let to = map(id) else { continue }
             timers.removeValue(forKey: id)?.cancel()

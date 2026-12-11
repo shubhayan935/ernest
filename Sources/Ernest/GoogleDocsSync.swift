@@ -232,6 +232,9 @@ final class GoogleDocsSync {
                     revision = try await client.batchUpdate(link.document, edit.requests(images: images), revision: revision).revision
                 }
             }
+            // A tab belongs to one page, so this finds the page even if it was renamed during the push.
+            let page = library.googleLink(page) != nil ? page
+                : library.googleLinks().first { $0.value.document == link.document && $0.value.tab == link.tab }?.key ?? page
             link = library.googleLink(page) ?? link
             link.revision = revision
             link.synced = signature

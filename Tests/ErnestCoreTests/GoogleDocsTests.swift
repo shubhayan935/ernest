@@ -79,3 +79,26 @@ private func fixture(_ id: String) throws -> [String: Any] {
         try await GoogleDocsImport.fetch("https://example.com", document: { _ in Data() }, image: { _ in (Data(), nil) })
     }
 }
+
+@Test func inlineImagesGetTheirOwnParagraphAndHeadingLinksPointHome() {
+    let doc = GoogleDocs.parse(["documentId": planID, "title": "Mixed",
+        "inlineObjects": ["img": ["inlineObjectProperties": ["embeddedObject": ["title": "Chart",
+            "imageProperties": ["contentUri": "https://example.com/chart.png"]]]]],
+        "body": ["content": [["paragraph": ["elements": [
+            ["textRun": ["content": "Before "]], ["inlineObjectElement": ["inlineObjectId": "img"]],
+            ["textRun": ["content": " see ", "textStyle": [:]]],
+            ["textRun": ["content": "goals\n", "textStyle": ["link": ["headingId": "h.goals"]]]],
+        ]]]]]])
+    #expect(doc.tabs[0].markdown == "Before\n\n![Chart](ernest-gdoc-image://img)\n\nsee [goals](https://docs.google.com/document/d/\(planID)/edit)\n")
+}
+
+@Test func importingATabLinkReturnsThatTabsPage() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let docs = [planID: try Data(JSONSerialization.data(withJSONObject: fixture(planID))),
+                researchID: try Data(JSONSerialization.data(withJSONObject: fixture(researchID)))]
+    let bundle = try await GoogleDocsImport.fetch("https://docs.google.com/document/d/\(planID)/edit?tab=t.appendix",
+        document: { id in try #require(docs[id]) }, image: { _ in (Data(), nil) })
+    #expect(try GoogleDocsImport.write(bundle, parent: nil, tab: "t.appendix", to: library) == "Launch plan/Details/Appendix.md")
+}

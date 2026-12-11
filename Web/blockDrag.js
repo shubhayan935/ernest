@@ -2,6 +2,7 @@ import { NodeSelection, Selection } from '@tiptap/pm/state'
 import { animatePositions, capturePositions } from './motion.js'
 
 export function blockElements(view) {
+  const { HTMLElement } = view.dom.ownerDocument.defaultView
   const entries = []
   view.state.doc.forEach((node, pos) => {
     const element = view.nodeDOM(pos)
@@ -35,8 +36,9 @@ export function reorderBlock(state, source, destination) {
   return tr.setSelection(selection).setMeta('uiEvent', 'drop')
 }
 
-export function installBlockDrag(editor, host, onStart) {
+export function installBlockDrag(editor, host, scroller, onStart) {
   const { view } = editor
+  const document = host.ownerDocument
   const grip = document.createElement('div')
   grip.className = 'block-grip'
   grip.textContent = '⠿'
@@ -56,6 +58,8 @@ export function installBlockDrag(editor, host, onStart) {
   function hover(event) {
     if (drag || grip.contains(event.target)) return
     if (!editor.isEditable || event.pointerType === 'touch') { hideGrip(); return }
+    const hostBounds = host.getBoundingClientRect()
+    if (!host.contains(event.target) && event.clientX >= hostBounds.left) { hideGrip(); return }
     const y = event.clientY
     const entry = blockElements(view).find(([, element]) => {
       const { top, bottom } = element.getBoundingClientRect()
@@ -63,7 +67,7 @@ export function installBlockDrag(editor, host, onStart) {
     })
     if (!entry) { hideGrip(); return }
     hovered = entry[1]
-    grip.style.top = hovered.getBoundingClientRect().top - host.getBoundingClientRect().top + 'px'
+    grip.style.top = hovered.getBoundingClientRect().top - hostBounds.top + 'px'
     grip.hidden = false
   }
 
@@ -168,8 +172,8 @@ export function installBlockDrag(editor, host, onStart) {
     hideGrip()
   }
 
-  host.addEventListener('pointermove', hover)
-  host.addEventListener('pointerleave', leave)
+  scroller.addEventListener('pointermove', hover)
+  scroller.addEventListener('pointerleave', leave)
   grip.addEventListener('dragstart', begin)
   document.addEventListener('dragover', over, true)
   document.addEventListener('drop', drop, true)
@@ -177,8 +181,8 @@ export function installBlockDrag(editor, host, onStart) {
   editor.on('transaction', updated)
   return () => {
     end()
-    host.removeEventListener('pointermove', hover)
-    host.removeEventListener('pointerleave', leave)
+    scroller.removeEventListener('pointermove', hover)
+    scroller.removeEventListener('pointerleave', leave)
     grip.removeEventListener('dragstart', begin)
     document.removeEventListener('dragover', over, true)
     document.removeEventListener('drop', drop, true)

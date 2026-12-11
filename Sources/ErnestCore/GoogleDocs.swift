@@ -262,6 +262,7 @@ private struct Converter {
             return url.replacingOccurrences(of: " ", with: "%20").replacingOccurrences(of: ")", with: "%29")
         }
         if let tab = value["tabId"] as? String { return GoogleDocs.tabScheme + document + "/" + tab }
+        if value["headingId"] != nil || value["bookmarkId"] != nil { return "https://docs.google.com/document/d/\(document)/edit" }
         return nil
     }
 }

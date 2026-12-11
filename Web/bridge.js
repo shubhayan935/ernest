@@ -10,6 +10,7 @@ window.ernest = {
     else callbacks.resolve(result)
   },
   command(name) { window.dispatchEvent(new CustomEvent('ernest-command', { detail: name })) },
+  openPage(id) { window.dispatchEvent(new CustomEvent('ernest-open-page', { detail: id })) },
   remoteChange(id) { window.dispatchEvent(new CustomEvent('ernest-reload', { detail: id })) },
   updateStatus(status) { window.dispatchEvent(new CustomEvent('ernest-update', { detail: status })) },
   async flushForQuit() {

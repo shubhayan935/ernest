@@ -12,8 +12,23 @@ export function parentOf(id) {
   return parts.length ? parts.join('/') + '.md' : ''
 }
 
+export function names(id) { return id.replace(/\.md$/i, '').split('/') }
+
+export function pageBreadcrumbs(id, title) {
+  const path = names(id)
+  if (path.length < 2) return []
+  return path.map((name, i) => i === path.length - 1
+    ? { id, name: title.trim() ? title : 'Untitled' }
+    : { id: path.slice(0, i + 1).join('/') + '.md', name })
+}
+
 export function isPageOrChild(id, page) {
   return id === page || id.startsWith(page.slice(0, -3) + '/')
+}
+
+export function todoDropPage(pages, drag, enabled) {
+  if (!drag || drag.fromTodo === enabled) return
+  return pages.find(page => page.id === drag.id && Boolean(page.todo) !== enabled)?.id
 }
 
 export function removePageFromTrail(trail, index, page) {
@@ -48,6 +63,25 @@ export function menuPosition({ x, y }, width, height, viewportWidth, viewportHei
   }
 }
 
+export function slashMenuPosition(start, caret, width, height, viewportWidth, viewportHeight) {
+  const inset = 12, gap = 8
+  const below = Math.max(inset, Math.max(start.bottom, caret.bottom) + gap)
+  const above = Math.min(viewportHeight - inset, Math.min(start.top, caret.top) - gap)
+  const belowSpace = viewportHeight - inset - below
+  const aboveSpace = above - inset
+  const openBelow = height <= belowSpace || (height > aboveSpace && belowSpace >= aboveSpace)
+  const maxHeight = Math.max(0, Math.min(height, openBelow ? belowSpace : aboveSpace))
+  return {
+    left: Math.max(inset, Math.min(start.left, viewportWidth - width - inset)),
+    top: openBelow ? below : above - maxHeight,
+    maxHeight,
+  }
+}
+
+export function tabCycleTarget(tabs, active, direction) {
+  return tabs[(tabs.indexOf(active) + tabs.length + direction) % tabs.length]
+}
+
 export function reorderTabs(tabs, from, target, pastMiddle) {
   const start = tabs.indexOf(from), end = tabs.indexOf(target)
   if (start < 0 || end < 0 || start === end || pastMiddle !== (start < end)) return tabs
@@ -63,6 +97,15 @@ export function deleteCanvasSelection(nodes, edges) {
     nodes: nodes.filter(node => !selected.has(node.id)),
     edges: edges.filter(edge => !edge.selected && !selected.has(edge.source) && !selected.has(edge.target)),
   }
+}
+
+export function canvasConnectionDrop(event, { isValid, fromHandle }, pane) {
+  if (isValid || fromHandle?.type !== 'source' || !pane) return
+  const pointer = event.type === 'mouseup' ? event : event.type === 'touchend' ? event.changedTouches[0] : null
+  if (!pointer) return
+  const { clientX: x, clientY: y } = pointer
+  if (pane.ownerDocument.elementFromPoint(x, y) !== pane) return
+  return { point: { x, y }, connection: { source: fromHandle.nodeId, sourceHandle: fromHandle.id } }
 }
 
 export function layoutCanvas(nodes, edges) {

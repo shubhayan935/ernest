@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { DOMSerializer } from '@tiptap/pm/model'
+import { EditorState } from '@tiptap/pm/state'
 import { markdownExtensions } from './markdown.js'
+import { HighlightedCodeBlock } from './codeBlock.js'
 import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
 import { mapCommentRange, snapshot } from './model.js'
 
@@ -143,4 +145,39 @@ test('a table keeps consecutive spaces in plain text and inline code', () => {
   editor.commands.setContent(saved, { contentType: 'markdown' })
   assert.deepEqual(editor.state.doc.toJSON(), original)
   editor.destroy()
+})
+
+test('code blocks auto-detect syntax and save language overrides in Markdown', () => {
+  const editor = new Editor({ element: null, extensions: markdownExtensions, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
+  const code = 'def greet(name):\n    return f"Hello, {name}!"'
+  const markdown = 'Intro\n\n```\n' + code + '\n```'
+  editor.commands.setContent(markdown, { contentType: 'markdown' })
+  const pos = editor.state.doc.firstChild.nodeSize
+  const plugin = editor.extensionManager.plugins.find(plugin => plugin.spec.key?.key.startsWith('lowlight$'))
+  let state = EditorState.create({ doc: editor.state.doc, plugins: [plugin] })
+  const tokens = () => plugin.getState(state).find().map(({ from, to }) => state.doc.textBetween(from, to))
+  const chooseLanguage = language => {
+    state = state.apply(state.tr.setNodeMarkup(pos, undefined, { language }))
+    return editor.markdown.serialize(state.doc.toJSON()).trim()
+  }
+
+  assert.equal(state.doc.lastChild.attrs.language, null)
+  assert.ok(tokens().includes('def'))
+  const saved = chooseLanguage('plaintext')
+  assert.equal(saved, markdown.replace('```\n', '```plaintext\n'))
+  assert.deepEqual(tokens(), [])
+  editor.commands.setContent(saved, { contentType: 'markdown' })
+  assert.equal(editor.state.doc.lastChild.attrs.language, 'plaintext')
+  assert.equal(editor.state.doc.lastChild.textContent, code)
+  assert.equal(chooseLanguage(null), markdown)
+  assert.ok(tokens().includes('def'))
+  editor.destroy()
+})
+
+test('auto-detection distinguishes short JavaScript snippets from INI', () => {
+  const { highlightAuto } = HighlightedCodeBlock.options.lowlight
+  const javascript = 'const names = ["Ada", "Grace"];\nnames.forEach(name => console.log(`Hello, ${name}!`));'
+  assert.equal(highlightAuto(javascript).data.language, 'javascript')
+  assert.equal(highlightAuto('[settings]\nname=Ernest\nversion=1').data.language, 'ini')
+  assert.equal(highlightAuto('theme=dark\nfont=mono').data.language, 'ini')
 })

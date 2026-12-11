@@ -274,7 +274,16 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
             let target = try library.rename(page, title: text)
-            if todoPage == page { todoPage = target; rebuildStatus() }
+            if let pinned = todoPage {
+                let prefix = String(page.dropLast(3)) + "/"
+                if pinned == page {
+                    todoPage = target
+                    rebuildStatus()
+                } else if pinned.hasPrefix(prefix) {
+                    todoPage = String(target.dropLast(3)) + "/" + pinned.dropFirst(prefix.count)
+                    rebuildStatus()
+                }
+            }
             index.rebuild(library)
             return target
         case "trash":
@@ -365,17 +374,52 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             statusItem = nil
             return
         }
-        if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) }
-        statusItem?.button?.title = String(page.title.prefix(36))
+        if statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = statusLogo()
+            item.button?.setAccessibilityLabel("Ernest")
+            statusItem = item
+        }
         let menu = NSMenu()
+        let pageItem = menu.addItem(withTitle: page.title, action: #selector(openStatusPage(_:)), keyEquivalent: "")
+        pageItem.target = self
+        pageItem.representedObject = page.id
+        menu.addItem(.separator())
         for (offset, line) in markdown.components(separatedBy: "\n").enumerated() {
             guard let marker = line.range(of: #"^\s*[-+*] \[ \] "#, options: .regularExpression) else { continue }
             let item = menu.addItem(withTitle: "☐  " + String(line[marker.upperBound...]), action: #selector(checkTask(_:)), keyEquivalent: "")
             item.target = self
             item.tag = offset
         }
-        if menu.items.isEmpty { menu.addItem(withTitle: "No unchecked items", action: nil, keyEquivalent: "") }
+        if menu.items.count == 2 { menu.addItem(withTitle: "No unchecked items", action: nil, keyEquivalent: "") }
         statusItem?.menu = menu
+    }
+
+    private func statusLogo() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            let scale = rect.width / 356
+            NSColor.black.setFill()
+            for (distance, count, weight) in [(158.0, 18, 1.0), (106.0, 12, 0.9), (53.0, 6, 0.75), (0.0, 1, 0.42)] {
+                for index in 0..<count {
+                    let angle = -.pi / 2 + Double(index) * 2 * .pi / Double(count)
+                    let y = distance * sin(angle)
+                    let radius = (6 + 13 * pow((160 - y) / 320, 0.75)) * weight * scale
+                    NSBezierPath(ovalIn: NSRect(x: rect.midX + distance * cos(angle) * scale - radius,
+                                               y: rect.midY - y * scale - radius,
+                                               width: radius * 2, height: radius * 2)).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    @objc private func openStatusPage(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        showWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        if let web = window?.contentView as? WKWebView { send("openPage", id, to: web) }
     }
 
     @objc private func checkTask(_ sender: NSMenuItem) {
@@ -473,6 +517,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let navigate = section("Navigate")
         add([("Back", "[", "back", cmd), ("Forward", "]", "forward", cmd),
              ("Next Tab", "]", "nextTab", shift), ("Previous Tab", "[", "previousTab", shift)], to: navigate)
+        for item in navigate.items.suffix(2) {
+            item.isHidden = true
+            item.allowsKeyEquivalentWhenHidden = true
+        }
+        add([("Next Tab", String(UnicodeScalar(NSRightArrowFunctionKey)!), "nextTab", option),
+             ("Previous Tab", String(UnicodeScalar(NSLeftArrowFunctionKey)!), "previousTab", option)], to: navigate)
         for slot in 1...9 {
             add([(slot == 9 ? "Last Tab" : "Tab \(slot)", "\(slot)", "tab\(slot)", cmd)], to: navigate)
         }

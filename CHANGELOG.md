@@ -2,14 +2,19 @@
 
 ## Unreleased
 
+- Use the same Ernest dropdown for code languages, appearance and page width, with borderless text-field focus.
+- Scroll the last line of a page up to the middle of the editor, and see tooltips as soon as you hover.
 - Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.
 - Warm Ink brings charcoal accents to light mode and off-white accents to dark mode across the app.
+- Canvas boxes show a typing cursor as soon as you add them. Drag an arrow onto empty canvas to add a connected box; existing box colors are preserved without a toolbar color picker.
 
 - Compose comments in the page margin, expand resolved threads, and show or hide comments from the tab bar. Comments and replies wrap as you type and post when you press Enter.
+- The comments panel slides open and closed, just like the sidebar.
 - Right-click pages, tabs, or editor text for Ernest actions instead of the system menu.
 - Drag pages into TODO, reorder editor blocks with their handles, and see tabs slide into place as you reorder them.
 - Toggle the sidebar with a slide, open search with ⌘K, and double-click empty space in the top bar to zoom or restore the window.
 - Keep tab widths steady when close buttons appear, and show breadcrumbs only for nested pages.
+- See the current page at the end of each nested page’s breadcrumb trail.
 - Ernest’s dotted logo now appears in Applications, the Dock, and the installer.
 - On macOS 15 or later, if macOS blocks the first launch, try opening Ernest from Applications, dismiss the alert, then choose **System Settings → Privacy & Security → Open Anyway**.
 

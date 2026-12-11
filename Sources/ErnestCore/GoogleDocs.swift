@@ -6,12 +6,15 @@ public struct GoogleDocTab: Equatable, Sendable {
     public let markdown: String
     public let images: [String: URL]
     public let children: [GoogleDocTab]
+    /// `DocBlocks.signature` of the tab, recorded so a later sync can tell whether it changed in Google Docs.
+    public var signature: String = ""
 }
 
 public struct GoogleDoc: Equatable, Sendable {
     public let id: String
     public let title: String
     public let tabs: [GoogleDocTab]
+    public var revision: String = ""
 
     public var linkedDocumentIDs: [String] {
         var seen: Set<String> = [id], result: [String] = []
@@ -51,7 +54,9 @@ public enum GoogleDocs {
         } else {
             tabs = [convert(json, tabID: "", title: json["title"] as? String ?? "Untitled", document: id, children: [])]
         }
-        return GoogleDoc(id: id, title: json["title"] as? String ?? "Untitled", tabs: tabs)
+        var doc = GoogleDoc(id: id, title: json["title"] as? String ?? "Untitled", tabs: tabs)
+        doc.revision = json["revisionId"] as? String ?? ""
+        return doc
     }
 
     static func parseTab(_ tab: [String: Any], document: String) -> GoogleDocTab {
@@ -66,7 +71,9 @@ public enum GoogleDocs {
                                   objects: tab["inlineObjects"] as? [String: Any] ?? [:])
         let content = (tab["body"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
         let markdown = converter.blocks(content)
-        return GoogleDocTab(id: tabID, title: title, markdown: markdown, images: converter.images, children: children)
+        var result = GoogleDocTab(id: tabID, title: title, markdown: markdown, images: converter.images, children: children)
+        result.signature = DocBlocks.signature(DocBlocks.blocks(tab))
+        return result
     }
 
     public static func linkTargets(in markdown: String) -> [String] {
@@ -77,6 +84,29 @@ public enum GoogleDocs {
         markdown.replacing(/\]\(([^)\s]+)\)/) { match in
             "](" + (link(String(match.1)) ?? String(match.1)) + ")"
         }
+    }
+
+    static let monospaceFonts: Set<String> = ["courier new", "consolas", "roboto mono", "source code pro", "inconsolata", "menlo", "monaco", "courier", "ubuntu mono", "fira code", "jetbrains mono"]
+    static let orderedGlyphs: Set<String> = ["DECIMAL", "ZERO_DECIMAL", "UPPER_ALPHA", "ALPHA", "UPPER_ROMAN", "ROMAN"]
+
+    static func isOrdered(_ lists: [String: Any], _ id: String, _ level: Int) -> Bool {
+        let levels = ((lists[id] as? [String: Any])?["listProperties"] as? [String: Any])?["nestingLevels"] as? [[String: Any]] ?? []
+        guard levels.indices.contains(level) else { return false }
+        return orderedGlyphs.contains(levels[level]["glyphType"] as? String ?? "")
+    }
+
+    /// Finds a tab's JSON (with `tabProperties` and `documentTab`) anywhere in a document's tab tree.
+    public static func tabJSON(_ document: [String: Any], id: String) -> [String: Any]? {
+        guard let tabs = document["tabs"] as? [[String: Any]] else { return id.isEmpty ? ["documentTab": document] : nil }
+        if id.isEmpty { return tabs.first }
+        func find(_ list: [[String: Any]]) -> [String: Any]? {
+            for tab in list {
+                if (tab["tabProperties"] as? [String: Any])?["tabId"] as? String == id { return tab }
+                if let found = find(tab["childTabs"] as? [[String: Any]] ?? []) { return found }
+            }
+            return nil
+        }
+        return find(tabs)
     }
 
     static func escape(_ text: String) -> String {
@@ -95,8 +125,6 @@ private struct Converter {
     let objects: [String: Any]
     var images: [String: URL] = [:]
 
-    private static let monospace: Set<String> = ["courier new", "consolas", "roboto mono", "source code pro", "inconsolata", "menlo", "monaco", "courier", "ubuntu mono", "fira code", "jetbrains mono"]
-    private static let ordered: Set<String> = ["DECIMAL", "ZERO_DECIMAL", "UPPER_ALPHA", "ALPHA", "UPPER_ROMAN", "ROMAN"]
 
     init(document: String, lists: [String: Any], objects: [String: Any]) {
         self.document = document
@@ -180,11 +208,7 @@ private struct Converter {
         return output.joined(separator: "\n\n") + (output.isEmpty ? "" : "\n")
     }
 
-    private func orderedList(_ id: String, _ level: Int) -> Bool {
-        let levels = ((lists[id] as? [String: Any])?["listProperties"] as? [String: Any])?["nestingLevels"] as? [[String: Any]] ?? []
-        guard levels.indices.contains(level) else { return false }
-        return Self.ordered.contains(levels[level]["glyphType"] as? String ?? "")
-    }
+    private func orderedList(_ id: String, _ level: Int) -> Bool { GoogleDocs.isOrdered(lists, id, level) }
 
     private func styled(_ text: String, _ style: [String: Any]) -> String {
         switch style["namedStyleType"] as? String ?? "" {
@@ -228,7 +252,7 @@ private struct Converter {
                 run.bold = style["bold"] as? Bool ?? false
                 run.italic = style["italic"] as? Bool ?? false
                 run.strike = style["strikethrough"] as? Bool ?? false
-                run.code = Self.monospace.contains(family)
+                run.code = GoogleDocs.monospaceFonts.contains(family)
                 run.link = link(style["link"] as? [String: Any])
                 runs.append(run)
             } else if let rich = element["richLink"] as? [String: Any],

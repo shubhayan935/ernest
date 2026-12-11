@@ -10,6 +10,31 @@ public struct Page: Codable, Equatable, Sendable {
     public let todo: Bool
 }
 
+/// Where a page lives in Google Docs and what it looked like when it last synced.
+public struct GoogleLink: Equatable, Sendable {
+    public var document: String
+    public var tab: String
+    public var revision: String
+    public var synced: String
+    public var dirty: Bool
+
+    public init(document: String, tab: String, revision: String, synced: String, dirty: Bool = false) {
+        self.document = document
+        self.tab = tab
+        self.revision = revision
+        self.synced = synced
+        self.dirty = dirty
+    }
+
+    init?(_ value: Any?) {
+        guard let value = value as? [String: Any], let document = value["document"] as? String else { return nil }
+        self.init(document: document, tab: value["tab"] as? String ?? "", revision: value["revision"] as? String ?? "",
+                  synced: value["synced"] as? String ?? "", dirty: value["dirty"] as? Bool ?? false)
+    }
+
+    var json: [String: Any] { ["document": document, "tab": tab, "revision": revision, "synced": synced, "dirty": dirty] }
+}
+
 public enum LibraryError: LocalizedError {
     case invalidPage, conflict
     public var errorDescription: String? {
@@ -173,6 +198,24 @@ public struct Library {
         var value = metadata(file)
         value["todo"] = todo
         try saveMetadata(value, file)
+    }
+
+    public func googleLink(_ id: String) -> GoogleLink? {
+        (try? url(id)).flatMap { GoogleLink(metadata($0)["googleDoc"]) }
+    }
+
+    public func setGoogleLink(_ id: String, _ link: GoogleLink?) throws {
+        let file = try url(id)
+        guard fm.fileExists(atPath: file.path) else { throw LibraryError.invalidPage }
+        var value = metadata(file)
+        value["googleDoc"] = link?.json
+        try saveMetadata(value, file)
+    }
+
+    public func googleLinks() -> [String: GoogleLink] {
+        var links: [String: GoogleLink] = [:]
+        for page in pages() { if let link = googleLink(page.id) { links[page.id] = link } }
+        return links
     }
 
     public func checkTask(_ id: String, line: Int) throws {

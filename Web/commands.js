@@ -30,6 +30,7 @@ export const commands = [
   ['New page', '', 'plus', 'newPage', '⌘ N', ['create page', 'new document']],
   ['Typewriter mode', '', 'page', 'typewriter', '⌘ ⌥ T', ['center writing line']],
   ['Import Markdown', '', 'page', 'import', '', ['open file', 'import folder']],
+  ['Upload to Google Docs', '', 'googleDocs', 'googleUpload', '', ['export to google docs', 'share as google doc', 'sync with google drive']],
   ['All shortcuts', '', 'list', 'shortcuts', '⌘ /', ['keyboard shortcuts', 'help']],
   ['Add or remove TODO', '', 'check', 'toggleTodo', '', ['task list', 'reminder']],
   ['Feedback notes', '', 'flag', 'feedbackList', '', ['feedback', 'feature request']],

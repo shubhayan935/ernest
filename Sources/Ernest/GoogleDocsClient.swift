@@ -12,6 +12,10 @@ final class GoogleDocsClient {
         let authURL: URL
         let tokenURL: URL
         let docsURL: URL
+        let driveURL: URL
+        let uploadURL: URL
+        let contentURL: URL
+        let editorURL: URL
 
         var redirect: String {
             "com.googleusercontent.apps." + clientID.replacingOccurrences(of: ".apps.googleusercontent.com", with: "") + ":/oauth2redirect"
@@ -21,30 +25,117 @@ final class GoogleDocsClient {
             let env = ProcessInfo.processInfo.environment
             let clientID = Bundle.main.object(forInfoDictionaryKey: "GoogleClientID") as? String ?? ""
             guard clientID.hasSuffix(".apps.googleusercontent.com") else { return nil }
+            let drive = env["ERNEST_GOOGLE_DRIVE_URL"]
             return Config(clientID: clientID,
                           authURL: URL(string: env["ERNEST_GOOGLE_AUTH_URL"] ?? "https://accounts.google.com/o/oauth2/v2/auth")!,
                           tokenURL: URL(string: env["ERNEST_GOOGLE_TOKEN_URL"] ?? "https://oauth2.googleapis.com/token")!,
-                          docsURL: URL(string: env["ERNEST_GOOGLE_DOCS_URL"] ?? "https://docs.googleapis.com/v1/documents")!)
+                          docsURL: URL(string: env["ERNEST_GOOGLE_DOCS_URL"] ?? "https://docs.googleapis.com/v1/documents")!,
+                          driveURL: URL(string: drive.map { $0 + "/drive/v3/files" } ?? "https://www.googleapis.com/drive/v3/files")!,
+                          uploadURL: URL(string: drive.map { $0 + "/upload/drive/v3/files" } ?? "https://www.googleapis.com/upload/drive/v3/files")!,
+                          contentURL: URL(string: drive.map { $0 + "/uc" } ?? "https://drive.google.com/uc")!,
+                          editorURL: URL(string: env["ERNEST_GOOGLE_EDITOR_URL"] ?? "https://docs.google.com/document/d/")!)
         }
     }
 
-    private static let scope = "https://www.googleapis.com/auth/documents.readonly"
+    private static let scope = "https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive.file"
     private var access: (token: String, expires: Date)?
     private var signingIn: Task<String, Error>?
     private var callback: (state: String, continuation: CheckedContinuation<[String: String], Error>)?
+
+    var isSignedIn: Bool {
+        access != nil || (GoogleCredentials.refreshToken() != nil && GoogleCredentials.scope() == Self.scope)
+    }
+
+    func editorURL(_ document: String, tab: String = "") -> String {
+        let base = (Config.current()?.editorURL.absoluteString ?? "https://docs.google.com/document/d/") + document + "/edit"
+        return tab.isEmpty ? base : base + "?tab=" + tab
+    }
 
     func document(_ id: String) async throws -> Data {
         guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
         var components = URLComponents(url: config.docsURL.appendingPathComponent(id), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "includeTabsContent", value: "true")]
+        return try await send(components.url!)
+    }
+
+    func documentJSON(_ id: String) async throws -> [String: Any] {
+        guard let json = try JSONSerialization.jsonObject(with: try await document(id)) as? [String: Any] else { throw GoogleDocsClientError.failed }
+        return json
+    }
+
+    func create(title: String) async throws -> String {
+        guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
+        let data = try await send(config.docsURL, method: "POST", json: ["title": title])
+        guard let id = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["documentId"] as? String else {
+            throw GoogleDocsClientError.failed
+        }
+        return id
+    }
+
+    /// Applies `requests`, failing with `.conflict` if the doc is no longer at `revision`. Returns the new revision and replies.
+    func batchUpdate(_ id: String, _ requests: [[String: Any]], revision: String?) async throws -> (revision: String, replies: [[String: Any]]) {
+        guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
+        var body: [String: Any] = ["requests": requests]
+        if let revision { body["writeControl"] = ["requiredRevisionId": revision] }
+        let url = URL(string: config.docsURL.absoluteString + "/" + id + ":batchUpdate")!
+        let data: Data
+        do { data = try await send(url, method: "POST", json: body) }
+        catch GoogleDocsClientError.rejected where revision != nil {
+            let current = try await documentJSON(id)["revisionId"] as? String
+            throw current != revision ? GoogleDocsClientError.conflict : GoogleDocsClientError.failed
+        }
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return ((json["writeControl"] as? [String: Any])?["requiredRevisionId"] as? String ?? "",
+                json["replies"] as? [[String: Any]] ?? [])
+    }
+
+    /// Uploads an image to the user's Drive and shares it by link so Docs can fetch it. Returns its file id and URL.
+    func uploadImage(_ data: Data, type: String) async throws -> (id: String, url: String) {
+        guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
+        let boundary = "ernest-" + Self.randomString()
+        var body = Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
+        body += try JSONSerialization.data(withJSONObject: ["name": "Ernest image"])
+        body += Data("\r\n--\(boundary)\r\nContent-Type: \(type)\r\n\r\n".utf8) + data + Data("\r\n--\(boundary)--\r\n".utf8)
+        var components = URLComponents(url: config.uploadURL, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "uploadType", value: "multipart")]
+        let reply = try await send(components.url!, method: "POST", body: body, type: "multipart/related; boundary=\(boundary)")
+        guard let id = (try JSONSerialization.jsonObject(with: reply) as? [String: Any])?["id"] as? String else {
+            throw GoogleDocsClientError.failed
+        }
+        _ = try await send(config.driveURL.appendingPathComponent(id).appendingPathComponent("permissions"), method: "POST",
+                           json: ["role": "reader", "type": "anyone"])
+        var content = URLComponents(url: config.contentURL, resolvingAgainstBaseURL: false)!
+        content.queryItems = [URLQueryItem(name: "export", value: "download"), URLQueryItem(name: "id", value: id)]
+        return (id, content.url!.absoluteString)
+    }
+
+    func deleteFile(_ id: String) async {
+        guard let config = Config.current() else { return }
+        _ = try? await send(config.driveURL.appendingPathComponent(id), method: "DELETE")
+    }
+
+    private func send(_ url: URL, method: String = "GET", json: Any? = nil, body: Data? = nil, type: String? = nil) async throws -> Data {
+        guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
         for attempt in 0..<2 {
-            var request = URLRequest(url: components.url!)
+            var request = URLRequest(url: url)
+            request.httpMethod = method
             request.setValue("Bearer \(try await token(config))", forHTTPHeaderField: "Authorization")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            if let json {
+                request.httpBody = try JSONSerialization.data(withJSONObject: json)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            } else if let body {
+                request.httpBody = body
+                request.setValue(type, forHTTPHeaderField: "Content-Type")
+            }
+            let data: Data, response: URLResponse
+            do { (data, response) = try await URLSession.shared.data(for: request) }
+            catch { throw GoogleDocsClientError.offline }
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-            case 200: return data
+            case 200..<300: return data
             case 401 where attempt == 0: access = nil
+            case 400, 412: throw GoogleDocsClientError.rejected
             case 403, 404: throw GoogleDocsClientError.noAccess
+            case 429, 500..<600: throw GoogleDocsClientError.rateLimited
             default: throw GoogleDocsClientError.failed
             }
         }
@@ -70,7 +161,7 @@ final class GoogleDocsClient {
 
     private func token(_ config: Config) async throws -> String {
         if let access, access.expires > Date().addingTimeInterval(60) { return access.token }
-        if let refresh = GoogleCredentials.refreshToken() {
+        if let refresh = GoogleCredentials.refreshToken(), GoogleCredentials.scope() == Self.scope {
             do { return try await exchange(config, ["grant_type": "refresh_token", "refresh_token": refresh]) }
             catch GoogleDocsClientError.rejectedClient { throw GoogleDocsClientError.rejectedClient }
             catch {}
@@ -135,7 +226,7 @@ final class GoogleDocsClient {
             }
             throw GoogleDocsClientError.signInFailed
         }
-        if let refresh = json["refresh_token"] as? String { GoogleCredentials.save(refresh) }
+        if let refresh = json["refresh_token"] as? String { GoogleCredentials.save(refresh, scope: Self.scope) }
         access = (token, Date().addingTimeInterval(json["expires_in"] as? TimeInterval ?? 3600))
         return token
     }
@@ -153,7 +244,7 @@ final class GoogleDocsClient {
 }
 
 enum GoogleDocsClientError: LocalizedError {
-    case notConfigured, noAccess, failed, signInFailed, cancelled, timedOut, rejectedClient
+    case notConfigured, noAccess, failed, signInFailed, cancelled, timedOut, rejectedClient, rejected, conflict, offline, rateLimited
 
     var errorDescription: String? {
         switch self {
@@ -164,6 +255,10 @@ enum GoogleDocsClientError: LocalizedError {
         case .rejectedClient: "Google didn’t accept Ernest’s sign-in. Update Ernest and try again."
         case .cancelled: "Google sign-in was cancelled."
         case .timedOut: "Google sign-in timed out. Try again."
+        case .rejected: "Google Docs didn’t accept the change."
+        case .conflict: "The Google Doc changed since Ernest last synced."
+        case .offline: "You’re offline. Ernest will sync when you’re back."
+        case .rateLimited: "Google Docs is busy. Ernest will try again shortly."
         }
     }
 }
@@ -171,8 +266,15 @@ enum GoogleDocsClientError: LocalizedError {
 /// Keeps the Google refresh token in Keychain, never on disk.
 enum GoogleCredentials {
     static func refreshToken() -> String? { read("refresh-token").flatMap { String(data: $0, encoding: .utf8) } }
-    static func save(_ token: String) { _ = write("refresh-token", Data(token.utf8)) }
-    static func clear() { SecItemDelete(key("refresh-token") as CFDictionary) }
+    static func scope() -> String? { read("scope").flatMap { String(data: $0, encoding: .utf8) } }
+    static func save(_ token: String, scope: String) {
+        _ = write("refresh-token", Data(token.utf8))
+        _ = write("scope", Data(scope.utf8))
+    }
+    static func clear() {
+        SecItemDelete(key("refresh-token") as CFDictionary)
+        SecItemDelete(key("scope") as CFDictionary)
+    }
 
     private static func key(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.shubhayan935.ernest.google", kSecAttrAccount: account]

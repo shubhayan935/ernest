@@ -12,6 +12,8 @@ window.ernest = {
   command(name) { window.dispatchEvent(new CustomEvent('ernest-command', { detail: name })) },
   openPage(id) { window.dispatchEvent(new CustomEvent('ernest-open-page', { detail: id })) },
   remoteChange(id) { window.dispatchEvent(new CustomEvent('ernest-reload', { detail: id })) },
+  googleSync(status) { window.dispatchEvent(new CustomEvent('ernest-google', { detail: status })) },
+  googleConflict(id) { window.dispatchEvent(new CustomEvent('ernest-google-conflict', { detail: id })) },
   updateStatus(status) { window.dispatchEvent(new CustomEvent('ernest-update', { detail: status })) },
   async flushForQuit() {
     const request = { flush: null }

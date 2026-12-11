@@ -22,8 +22,7 @@ public enum GoogleDocsImport {
         var images: [URL: String] = [:]
         for url in Set(([root] + linked).flatMap { $0.tabs.flatMap(allImages) }) {
             guard let (data, type) = try? await image(url), !data.isEmpty, data.count <= maxImageBytes else { continue }
-            let mime = type.flatMap { $0.hasPrefix("image/") ? $0.split(separator: ";")[0].trimmingCharacters(in: .whitespaces) : nil } ?? sniff(data)
-            images[url] = "data:\(mime);base64,\(data.base64EncodedString())"
+            images[url] = dataURL(data, type: type)
         }
         return GoogleDocsBundle(root: root, linked: linked, images: images)
     }
@@ -31,14 +30,14 @@ public enum GoogleDocsImport {
     /// Writes the bundle as a page (tabs and linked documents become subpages) and returns the page id of `tab`, or the root.
     public static func write(_ bundle: GoogleDocsBundle, parent: String?, tab: String? = nil, to library: Library) throws -> String {
         var pages: [String: String] = [:]
-        var bodies: [(page: String, tab: GoogleDocTab)] = []
+        var bodies: [(page: String, doc: GoogleDoc, tab: GoogleDocTab)] = []
         func place(_ doc: GoogleDoc, parent: String?) throws -> String {
             guard let first = doc.tabs.first else { throw GoogleDocsError.empty }
             let page = try library.create(title: doc.title, parent: parent)
             pages[key(doc.id, nil)] = page
             func addTab(_ tab: GoogleDocTab, page: String) throws {
                 pages[key(doc.id, tab.id)] = page
-                bodies.append((page, tab))
+                bodies.append((page, doc, tab))
                 for child in tab.children { try addTab(child, page: try library.create(title: child.title, parent: page)) }
             }
             try addTab(first, page: page)
@@ -47,25 +46,43 @@ public enum GoogleDocsImport {
         }
         let root = try place(bundle.root, parent: parent)
         for doc in bundle.linked { _ = try place(doc, parent: root) }
-        for (page, tab) in bodies {
-            let markdown = GoogleDocs.resolve(tab.markdown) { target in
-                if target.hasPrefix(GoogleDocs.imageScheme) {
-                    let url = tab.images[String(target.dropFirst(GoogleDocs.imageScheme.count))]
-                    return url.map { bundle.images[$0] ?? $0.absoluteString } ?? ""
-                }
-                if target.hasPrefix(GoogleDocs.tabScheme) {
-                    let parts = target.dropFirst(GoogleDocs.tabScheme.count).split(separator: "/", maxSplits: 1).map(String.init)
-                    guard parts.count == 2 else { return nil }
-                    return (pages[key(parts[0], parts[1])] ?? pages[key(parts[0], nil)]).map(pageLink)
-                        ?? "https://docs.google.com/document/d/\(parts[0])/edit?tab=\(parts[1])"
-                }
-                guard let doc = GoogleDocs.documentID(in: target) else { return nil }
-                let tab = GoogleDocs.tabID(in: target)
-                return (tab.flatMap { pages[key(doc, $0)] } ?? pages[key(doc, nil)]).map(pageLink)
-            }
+        for (page, doc, tab) in bodies {
+            let markdown = markdown(tab, images: bundle.images) { pages[key($0, $1)] }
             try Data(markdown.utf8).write(to: try library.url(page), options: [.atomic])
+            try library.setGoogleLink(page, GoogleLink(document: doc.id, tab: tab.id, revision: doc.revision, synced: tab.signature))
         }
         return tab.flatMap { pages[key(bundle.root.id, $0)] } ?? root
+    }
+
+    /// The tab's Markdown with images inlined and links to imported docs and tabs pointing at their pages.
+    /// `page(document, tab)` finds a page; a nil tab means the document's first page.
+    public static func markdown(_ tab: GoogleDocTab, images: [URL: String], page: (String, String?) -> String?) -> String {
+        GoogleDocs.resolve(tab.markdown) { target in
+            if target.hasPrefix(GoogleDocs.imageScheme) {
+                let url = tab.images[String(target.dropFirst(GoogleDocs.imageScheme.count))]
+                return url.map { images[$0] ?? $0.absoluteString } ?? ""
+            }
+            if target.hasPrefix(GoogleDocs.tabScheme) {
+                let parts = target.dropFirst(GoogleDocs.tabScheme.count).split(separator: "/", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { return nil }
+                return (page(parts[0], parts[1]) ?? page(parts[0], nil)).map(pageLink)
+                    ?? "https://docs.google.com/document/d/\(parts[0])/edit?tab=\(parts[1])"
+            }
+            guard let doc = GoogleDocs.documentID(in: target) else { return nil }
+            let tab = GoogleDocs.tabID(in: target)
+            return (tab.flatMap { page(doc, $0) } ?? page(doc, nil)).map(pageLink)
+        }
+    }
+
+    /// Normalizes links in a local page the way `DocBlocks` reads them from Google Docs:
+    /// a link to a page synced with `document` becomes its tab, to a page synced elsewhere its doc.
+    public static func linkResolver(_ links: [String: GoogleLink], document: String) -> (String) -> String? {
+        { url in
+            guard url.hasPrefix("ernest://page/") else { return DocBlocks.normalizeLink(url) }
+            let page = String(url.dropFirst("ernest://page/".count)).removingPercentEncoding ?? ""
+            guard let link = links[page] else { return nil }
+            return link.document == document && !link.tab.isEmpty ? "tab:" + link.tab : "gdoc:" + link.document
+        }
     }
 
     public static func pageLink(_ page: String) -> String {
@@ -85,6 +102,18 @@ public enum GoogleDocsImport {
         let doc = GoogleDocs.parse(json)
         guard !doc.id.isEmpty else { throw GoogleDocsError.unreadable }
         return doc
+    }
+
+    public static func dataURL(_ data: Data, type: String?) -> String {
+        let mime = type.flatMap { $0.hasPrefix("image/") ? $0.split(separator: ";")[0].trimmingCharacters(in: .whitespaces) : nil } ?? sniff(data)
+        return "data:\(mime);base64,\(data.base64EncodedString())"
+    }
+
+    /// The bytes and type of a base64 `data:` image URL.
+    public static func decode(_ url: String) -> (data: Data, type: String)? {
+        guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
+              url[..<comma].hasSuffix(";base64"), let data = Data(base64Encoded: String(url[url.index(after: comma)...])) else { return nil }
+        return (data, String(url[url.index(url.startIndex, offsetBy: 5)..<comma].dropLast(7)))
     }
 
     private static func sniff(_ data: Data) -> String {

@@ -196,7 +196,7 @@ function App() {
   const toolbarSelection = !overlay && !slash && !menu && selection
   useLayoutEffect(() => {
     if (!editor || !toolbarSelection) return
-    return observeSelectionToolbar(editor.view, toolbarSelection, selectionToolbar.current, [
+    return observeSelectionToolbar(editor.view, selectionToolbar.current, [
       scroller.current, pageArea.current, writing.current,
     ])
   }, [editor, toolbarSelection, sidebar, commentPaneOpen, focus])
@@ -215,10 +215,9 @@ function App() {
       setSlash(null)
       return
     }
-    const { from, to, empty, $from } = editor.state.selection
-    if (!empty && editor.state.selection instanceof TextSelection) {
-      setSelection({ from, to })
-    } else setSelection(null)
+    const currentSelection = editor.state.selection
+    const { from, to, empty, $from } = currentSelection
+    setSelection(!empty && currentSelection instanceof TextSelection ? currentSelection : null)
     if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
       const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
       const match = /(?:^|\s)\/([^/\n]{0,55})$/.exec(text)
@@ -313,6 +312,7 @@ function App() {
     const session = state.current
     session.loading = true
     setCommentRange(null)
+    setSelection(null)
     setSlash(null)
     session.comments = value.comments ?? []
     loadSnapshot(editor, value)

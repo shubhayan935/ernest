@@ -54,9 +54,10 @@ final class GoogleDocsClient {
 
     private func token(_ config: Config) async throws -> String {
         if let access, access.expires > Date().addingTimeInterval(60) { return access.token }
-        if let refresh = GoogleCredentials.refreshToken(),
-           let token = try? await exchange(config, ["grant_type": "refresh_token", "refresh_token": refresh]) {
-            return token
+        if let refresh = GoogleCredentials.refreshToken() {
+            do { return try await exchange(config, ["grant_type": "refresh_token", "refresh_token": refresh]) }
+            catch GoogleDocsClientError.rejectedClient { throw GoogleDocsClientError.rejectedClient }
+            catch {}
         }
         if let signingIn { return try await signingIn.value }
         let task = Task { try await signIn(config) }

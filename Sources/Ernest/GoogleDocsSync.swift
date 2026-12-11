@@ -80,12 +80,6 @@ final class GoogleDocsSync {
         }
     }
 
-    /// Waits for pushes of a page and its subpages to finish, so a rename can't strand their result at the old path.
-    func settle(_ page: String) async {
-        let prefix = String(page.dropLast(3)) + "/"
-        while let running = pushes.first(where: { $0.key == page || $0.key.hasPrefix(prefix) })?.value { await running.value }
-    }
-
     /// Moves queued sync state along with a renamed page and its subpages.
     func moved(_ old: String, to new: String) {
         let prefix = String(old.dropLast(3)) + "/", target = String(new.dropLast(3)) + "/"

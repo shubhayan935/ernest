@@ -14,6 +14,7 @@ import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
+import { observeSelectionToolbar } from './selectionToolbar'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import './style.css'
@@ -67,6 +68,7 @@ function App() {
   const [slashItems, setSlashItems] = useState(blocks)
   const [slashChosen, setSlashChosen] = useState(0)
   const slashMenu = useRef(null)
+  const selectionToolbar = useRef(null)
   const [selection, setSelection] = useState(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
@@ -85,6 +87,7 @@ function App() {
   const feedbackInput = useRef(null)
   const imageInput = useRef(null)
   const scroller = useRef(null)
+  const pageArea = useRef(null)
   const writing = useRef(null)
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
@@ -190,6 +193,14 @@ function App() {
     })
   }, [editor])
 
+  const toolbarSelection = !overlay && !slash && !menu && selection
+  useLayoutEffect(() => {
+    if (!editor || !toolbarSelection) return
+    return observeSelectionToolbar(editor.view, toolbarSelection, selectionToolbar.current, [
+      scroller.current, pageArea.current, writing.current,
+    ])
+  }, [editor, toolbarSelection, sidebar, commentPaneOpen, focus])
+
   function send(action, params) {
     return native(action, params).catch(err => { setError(err.message); throw err })
   }
@@ -206,8 +217,7 @@ function App() {
     }
     const { from, to, empty, $from } = editor.state.selection
     if (!empty && editor.state.selection instanceof TextSelection) {
-      const a = editor.view.coordsAtPos(from), b = editor.view.coordsAtPos(to)
-      setSelection({ from, to, x: Math.max(145, Math.min(innerWidth - 145, (a.left + b.right) / 2)), y: Math.max(46, Math.min(a.top, b.top) - 39) })
+      setSelection({ from, to })
     } else setSelection(null)
     if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
       const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
@@ -1098,7 +1108,7 @@ function App() {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
       }}>
-        <div className="page-area" data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
+        <div className="page-area" ref={pageArea} data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
           <article>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <span className="breadcrumb-item" key={item.id}>
@@ -1168,7 +1178,7 @@ function App() {
 
     <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
     {menu && <ContextMenu menu={menu} dismiss={() => setMenu(null)} />}
-    {selection && !overlay && !slash && !menu && <div className="selection-toolbar" style={{ left: selection.x, top: selection.y }} onMouseDown={e => e.preventDefault()}>
+    {toolbarSelection && <div className="selection-toolbar" ref={selectionToolbar} onMouseDown={e => e.preventDefault()}>
       <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
       <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
       <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>

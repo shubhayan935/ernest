@@ -228,6 +228,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             }
             return
         }
+        if action == "rename" {
+            Task { @MainActor in
+                await googleSync.settle(params["id"] as? String ?? "")
+                do { respond(web, sequence, result: try handle(action, params, web: web)) }
+                catch { respond(web, sequence, error: error.localizedDescription) }
+            }
+            return
+        }
         do { respond(web, sequence, result: try handle(action, params, web: web)) }
         catch { respond(web, sequence, error: error.localizedDescription) }
     }

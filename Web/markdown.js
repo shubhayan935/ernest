@@ -19,7 +19,7 @@ const MarkdownTable = Table.extend({
 })
 
 export const markdownExtensions = [
-  StarterKit.configure({ codeBlock: false, undoRedo: false, link: { openOnClick: false } }),
+  StarterKit.configure({ codeBlock: false, undoRedo: false, link: { openOnClick: false, protocols: ['ernest'] } }),
   HighlightedCodeBlock,
   Markdown.configure({ markedOptions: { gfm: true } }),
   MarkdownTable.configure({ renderWrapper: true }), TableRow,

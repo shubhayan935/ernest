@@ -1273,7 +1273,8 @@ function App() {
             <span className="icon" aria-hidden="true"><GoogleDocsLogo /></span>
             <span className="result-text">{importing ? 'Importing from Google Docs…' : 'Import from Google Docs'}<small>Tabs and linked docs become subpages</small></span>{!importing && <kbd>↵</kbd>}</button>
           : overlay === 'newTab' && <button className="palette-row" onClick={() => { setOverlay(''); doRun('newPage') }}><Icon name="plus" /><span className="result-text">New page</span><kbd>↵</kbd></button>}
-          {!results.length && !(overlay === 'newTab' && isGoogleDocLink(query)) && <div className="result-label">No results. Try fewer or different words.</div>}
+          {!(overlay === 'newTab' && isGoogleDocLink(query)) && <>
+          {!results.length && <div className="result-label">No results. Try fewer or different words.</div>}
           {results.map((result, i) => <React.Fragment key={i}>
             {(i === 0 || results[i - 1].kind !== result.kind) && <div className="result-label">{!query && result.kind === 'page' ? 'Recent pages' : groups[result.kind] ?? 'Passages'}</div>}
             <button className={'palette-row' + (chosen === i ? ' selected' : '')} onMouseEnter={() => choose(i)} onClick={event => resultAction(result, event.metaKey)}>
@@ -1283,6 +1284,7 @@ function App() {
               {chosen === i && !result.keys && <kbd>↵</kbd>}
             </button>
           </React.Fragment>)}
+          </>}
         </div>
         <div className="palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>↵</kbd> Open</span><span><kbd>⌘ ↵</kbd> New tab</span><span className="hint-tip">Use [brackets] to put results first</span></div>
       </section>

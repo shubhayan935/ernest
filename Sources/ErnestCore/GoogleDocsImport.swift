@@ -28,8 +28,8 @@ public enum GoogleDocsImport {
         return GoogleDocsBundle(root: root, linked: linked, images: images)
     }
 
-    /// Writes the bundle as a page (tabs and linked documents become subpages) and returns the page id.
-    public static func write(_ bundle: GoogleDocsBundle, parent: String?, to library: Library) throws -> String {
+    /// Writes the bundle as a page (tabs and linked documents become subpages) and returns the page id of `tab`, or the root.
+    public static func write(_ bundle: GoogleDocsBundle, parent: String?, tab: String? = nil, to library: Library) throws -> String {
         var pages: [String: String] = [:]
         var bodies: [(page: String, tab: GoogleDocTab)] = []
         func place(_ doc: GoogleDoc, parent: String?) throws -> String {
@@ -65,7 +65,7 @@ public enum GoogleDocsImport {
             }
             try Data(markdown.utf8).write(to: try library.url(page), options: [.atomic])
         }
-        return root
+        return tab.flatMap { pages[key(bundle.root.id, $0)] } ?? root
     }
 
     public static func pageLink(_ page: String) -> String {

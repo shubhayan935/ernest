@@ -208,10 +208,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     private func importGoogleDoc(_ params: [String: Any]) async throws -> String {
         let client = googleDocs
-        let bundle = try await GoogleDocsImport.fetch(params["text"] as? String ?? "",
+        let link = params["text"] as? String ?? ""
+        let bundle = try await GoogleDocsImport.fetch(link,
                                                       document: { id in try await client.document(id) },
                                                       image: { url in try await client.image(url) })
-        return try GoogleDocsImport.write(bundle, parent: params["parent"] as? String, to: library)
+        return try GoogleDocsImport.write(bundle, parent: params["parent"] as? String,
+                                         tab: GoogleDocs.tabID(in: link), to: library)
     }
 
     private func respond(_ web: WKWebView, _ sequence: Int, result: Any = NSNull(), error: String? = nil) {

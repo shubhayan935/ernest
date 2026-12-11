@@ -211,3 +211,11 @@ test('auto-detection distinguishes short JavaScript snippets from INI', () => {
   assert.equal(highlightAuto('[settings]\nname=Ernest\nversion=1').data.language, 'ini')
   assert.equal(highlightAuto('theme=dark\nfont=mono').data.language, 'ini')
 })
+
+test('links to Ernest pages keep their ernest:// address', () => {
+  const editor = new Editor({ extensions: markdownExtensions, content: '[Notes](ernest://page/Launch%20plan/Notes.md)', contentType: 'markdown' })
+  const link = editor.state.schema.marks.link
+  assert.equal(link.spec.toDOM(link.create({ href: 'ernest://page/Launch%20plan/Notes.md' }))[1].href, 'ernest://page/Launch%20plan/Notes.md')
+  assert.equal(editor.getJSON().content[0].content[0].marks[0].attrs.href, 'ernest://page/Launch%20plan/Notes.md')
+  editor.destroy()
+})

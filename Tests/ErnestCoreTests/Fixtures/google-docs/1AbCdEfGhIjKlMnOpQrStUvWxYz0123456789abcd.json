@@ -1,0 +1,573 @@
+{
+ "documentId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd",
+ "title": "Launch plan",
+ "tabs": [
+  {
+   "tabProperties": {
+    "tabId": "t.0",
+    "title": "Overview",
+    "index": 0
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "sectionBreak": {}
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Launch plan",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "TITLE"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Goals",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_1"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Ship ",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "offline",
+           "textStyle": {
+            "bold": true
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": " first, ",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "then",
+           "textStyle": {
+            "italic": true
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": " sync. See ",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "the research doc",
+           "textStyle": {
+            "link": {
+             "url": "https://docs.google.com/document/d/1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234/edit"
+            }
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": " and ",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "details",
+           "textStyle": {
+            "link": {
+             "tabId": "t.details"
+            }
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": ". Run ",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "npm test",
+           "textStyle": {
+            "weightedFontFamily": {
+             "fontFamily": "Roboto Mono"
+            }
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": ".",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "First point",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {
+         "listId": "kix.bullets",
+         "nestingLevel": 0
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Nested point",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {
+         "listId": "kix.bullets",
+         "nestingLevel": 1
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Second point",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {
+         "listId": "kix.bullets",
+         "nestingLevel": 0
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Step one",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {
+         "listId": "kix.numbers",
+         "nestingLevel": 0
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Step two",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {
+         "listId": "kix.numbers",
+         "nestingLevel": 0
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "inlineObjectElement": {
+           "inlineObjectId": "kix.image1"
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "table": {
+        "rows": 2,
+        "columns": 2,
+        "tableRows": [
+         {
+          "tableCells": [
+           {
+            "content": [
+             {
+              "paragraph": {
+               "elements": [
+                {
+                 "textRun": {
+                  "content": "Owner",
+                  "textStyle": {}
+                 }
+                },
+                {
+                 "textRun": {
+                  "content": "\n",
+                  "textStyle": {}
+                 }
+                }
+               ],
+               "paragraphStyle": {
+                "namedStyleType": "NORMAL_TEXT"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "content": [
+             {
+              "paragraph": {
+               "elements": [
+                {
+                 "textRun": {
+                  "content": "Date",
+                  "textStyle": {}
+                 }
+                },
+                {
+                 "textRun": {
+                  "content": "\n",
+                  "textStyle": {}
+                 }
+                }
+               ],
+               "paragraphStyle": {
+                "namedStyleType": "NORMAL_TEXT"
+               }
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "tableCells": [
+           {
+            "content": [
+             {
+              "paragraph": {
+               "elements": [
+                {
+                 "textRun": {
+                  "content": "Ada",
+                  "textStyle": {}
+                 }
+                },
+                {
+                 "textRun": {
+                  "content": "\n",
+                  "textStyle": {}
+                 }
+                }
+               ],
+               "paragraphStyle": {
+                "namedStyleType": "NORMAL_TEXT"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "content": [
+             {
+              "paragraph": {
+               "elements": [
+                {
+                 "textRun": {
+                  "content": "May 2",
+                  "textStyle": {}
+                 }
+                },
+                {
+                 "textRun": {
+                  "content": "\n",
+                  "textStyle": {}
+                 }
+                }
+               ],
+               "paragraphStyle": {
+                "namedStyleType": "NORMAL_TEXT"
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Removed",
+           "textStyle": {
+            "strikethrough": true
+           }
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    },
+    "lists": {
+     "kix.bullets": {
+      "listProperties": {
+       "nestingLevels": [
+        {
+         "glyphSymbol": "\u25cf"
+        },
+        {
+         "glyphSymbol": "\u25cb"
+        }
+       ]
+      }
+     },
+     "kix.numbers": {
+      "listProperties": {
+       "nestingLevels": [
+        {
+         "glyphType": "DECIMAL"
+        }
+       ]
+      }
+     }
+    },
+    "inlineObjects": {
+     "kix.image1": {
+      "objectId": "kix.image1",
+      "inlineObjectProperties": {
+       "embeddedObject": {
+        "title": "Roadmap",
+        "imageProperties": {
+         "contentUri": "http://127.0.0.1:8737/images/roadmap.png"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "tabProperties": {
+    "tabId": "t.details",
+    "title": "Details",
+    "index": 1
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Details",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_2"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Budget is 5 * 3 [approx].",
+           "textStyle": {}
+          }
+         },
+         {
+          "textRun": {
+           "content": "\n",
+           "textStyle": {}
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "childTabs": [
+    {
+     "tabProperties": {
+      "tabId": "t.appendix",
+      "title": "Appendix",
+      "index": 0,
+      "nestingLevel": 1
+     },
+     "documentTab": {
+      "body": {
+       "content": [
+        {
+         "paragraph": {
+          "elements": [
+           {
+            "textRun": {
+             "content": "Appendix notes",
+             "textStyle": {}
+            }
+           },
+           {
+            "textRun": {
+             "content": "\n",
+             "textStyle": {}
+            }
+           }
+          ],
+          "paragraphStyle": {
+           "namedStyleType": "NORMAL_TEXT"
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

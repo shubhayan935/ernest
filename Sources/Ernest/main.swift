@@ -13,6 +13,7 @@ private final class ErnestWebView: WKWebView {
 @MainActor
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
+    private let googleDocs = GoogleDocsClient()
     private var index: SearchIndex!
     private var window: NSWindow?
     private var quitAttempt: UUID?
@@ -56,6 +57,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         updater.readyToInstall = { [weak self] in self?.restartForUpdate() }
         updater.startChecking()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { _ = googleDocs.handleRedirect(url) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -194,8 +199,25 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             }
             return
         }
+        if action == "importGoogleDoc" {
+            Task { @MainActor in
+                do { respond(web, sequence, result: try await importGoogleDoc(params)) }
+                catch { respond(web, sequence, error: error.localizedDescription) }
+            }
+            return
+        }
         do { respond(web, sequence, result: try handle(action, params, web: web)) }
         catch { respond(web, sequence, error: error.localizedDescription) }
+    }
+
+    private func importGoogleDoc(_ params: [String: Any]) async throws -> String {
+        let client = googleDocs
+        let link = params["text"] as? String ?? ""
+        let bundle = try await GoogleDocsImport.fetch(link,
+                                                      document: { id in try await client.document(id) },
+                                                      image: { url in try await client.image(url) })
+        return try GoogleDocsImport.write(bundle, parent: params["parent"] as? String,
+                                         tab: GoogleDocs.tabID(in: link), to: library)
     }
 
     private func respond(_ web: WKWebView, _ sequence: Int, result: Any = NSNull(), error: String? = nil) {

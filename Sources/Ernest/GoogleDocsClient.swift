@@ -1,0 +1,198 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Security
+
+/// Signs in with Google in the browser (PKCE, no client secret) and reads Docs with the API.
+/// Google sends the user back through the app's reversed-client-ID URL scheme.
+@MainActor
+final class GoogleDocsClient {
+    private struct Config {
+        let clientID: String
+        let authURL: URL
+        let tokenURL: URL
+        let docsURL: URL
+
+        var redirect: String {
+            "com.googleusercontent.apps." + clientID.replacingOccurrences(of: ".apps.googleusercontent.com", with: "") + ":/oauth2redirect"
+        }
+
+        static func current() -> Config? {
+            let env = ProcessInfo.processInfo.environment
+            let clientID = Bundle.main.object(forInfoDictionaryKey: "GoogleClientID") as? String ?? ""
+            guard clientID.hasSuffix(".apps.googleusercontent.com") else { return nil }
+            return Config(clientID: clientID,
+                          authURL: URL(string: env["ERNEST_GOOGLE_AUTH_URL"] ?? "https://accounts.google.com/o/oauth2/v2/auth")!,
+                          tokenURL: URL(string: env["ERNEST_GOOGLE_TOKEN_URL"] ?? "https://oauth2.googleapis.com/token")!,
+                          docsURL: URL(string: env["ERNEST_GOOGLE_DOCS_URL"] ?? "https://docs.googleapis.com/v1/documents")!)
+        }
+    }
+
+    private static let scope = "https://www.googleapis.com/auth/documents.readonly"
+    private var access: (token: String, expires: Date)?
+    private var signingIn: Task<String, Error>?
+    private var callback: (state: String, continuation: CheckedContinuation<[String: String], Error>)?
+
+    func document(_ id: String) async throws -> Data {
+        guard let config = Config.current() else { throw GoogleDocsClientError.notConfigured }
+        var components = URLComponents(url: config.docsURL.appendingPathComponent(id), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "includeTabsContent", value: "true")]
+        for attempt in 0..<2 {
+            var request = URLRequest(url: components.url!)
+            request.setValue("Bearer \(try await token(config))", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+            case 200: return data
+            case 401 where attempt == 0: access = nil
+            case 403, 404: throw GoogleDocsClientError.noAccess
+            default: throw GoogleDocsClientError.failed
+            }
+        }
+        throw GoogleDocsClientError.failed
+    }
+
+    nonisolated func image(_ url: URL) async throws -> (Data, String?) {
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw GoogleDocsClientError.failed }
+        return (data, (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"))
+    }
+
+    /// Finishes a sign-in when Google opens Ernest's redirect URL. Returns false for other URLs.
+    func handleRedirect(_ url: URL) -> Bool {
+        guard let config = Config.current(), url.absoluteString.hasPrefix(config.redirect) else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+        guard let callback, query["state"] == callback.state, query["code"] != nil || query["error"] != nil else { return true }
+        self.callback = nil
+        callback.continuation.resume(returning: query)
+        return true
+    }
+
+    private func token(_ config: Config) async throws -> String {
+        if let access, access.expires > Date().addingTimeInterval(60) { return access.token }
+        if let refresh = GoogleCredentials.refreshToken() {
+            do { return try await exchange(config, ["grant_type": "refresh_token", "refresh_token": refresh]) }
+            catch GoogleDocsClientError.rejectedClient { throw GoogleDocsClientError.rejectedClient }
+            catch {}
+        }
+        if let signingIn { return try await signingIn.value }
+        let task = Task { try await signIn(config) }
+        signingIn = task
+        defer { signingIn = nil }
+        return try await task.value
+    }
+
+    private func signIn(_ config: Config) async throws -> String {
+        let verifier = Self.randomString(), state = Self.randomString()
+        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var components = URLComponents(url: config.authURL, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "client_id", value: config.clientID),
+            URLQueryItem(name: "redirect_uri", value: config.redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: Self.scope),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: state),
+        ]
+        let query = try await withCheckedThrowingContinuation { continuation in
+            callback = (state, continuation)
+            NSWorkspace.shared.open(components.url!)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(300))
+                guard let self, self.callback?.state == state else { return }
+                self.callback = nil
+                continuation.resume(throwing: GoogleDocsClientError.timedOut)
+            }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        guard let code = query["code"] else {
+            throw query["error"] == "access_denied" ? GoogleDocsClientError.cancelled : GoogleDocsClientError.signInFailed
+        }
+        return try await exchange(config, ["grant_type": "authorization_code", "code": code,
+                                           "redirect_uri": config.redirect, "code_verifier": verifier])
+    }
+
+    private func exchange(_ config: Config, _ fields: [String: String]) async throws -> String {
+        var form = fields
+        form["client_id"] = config.clientID
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        var request = URLRequest(url: config.tokenURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(form.sorted { $0.key < $1.key }.map { key, value in
+            key + "=" + (value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+        }.joined(separator: "&").utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = json["access_token"] as? String else {
+            if fields["grant_type"] == "refresh_token" { GoogleCredentials.clear() }
+            if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String == "invalid_client" {
+                GoogleCredentials.clear()
+                throw GoogleDocsClientError.rejectedClient
+            }
+            throw GoogleDocsClientError.signInFailed
+        }
+        if let refresh = json["refresh_token"] as? String { GoogleCredentials.save(refresh) }
+        access = (token, Date().addingTimeInterval(json["expires_in"] as? TimeInterval ?? 3600))
+        return token
+    }
+
+    private static func randomString() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return base64URL(Data(bytes))
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+enum GoogleDocsClientError: LocalizedError {
+    case notConfigured, noAccess, failed, signInFailed, cancelled, timedOut, rejectedClient
+
+    var errorDescription: String? {
+        switch self {
+        case .notConfigured: "This build of Ernest isn’t set up for Google Docs."
+        case .noAccess: "Your Google account can’t open that doc. Ask its owner to share it with you."
+        case .failed: "Ernest couldn’t reach Google Docs. Check your connection and try again."
+        case .signInFailed: "Google sign-in didn’t finish. Try again."
+        case .rejectedClient: "Google didn’t accept Ernest’s sign-in. Update Ernest and try again."
+        case .cancelled: "Google sign-in was cancelled."
+        case .timedOut: "Google sign-in timed out. Try again."
+        }
+    }
+}
+
+/// Keeps the Google refresh token in Keychain, never on disk.
+enum GoogleCredentials {
+    static func refreshToken() -> String? { read("refresh-token").flatMap { String(data: $0, encoding: .utf8) } }
+    static func save(_ token: String) { _ = write("refresh-token", Data(token.utf8)) }
+    static func clear() { SecItemDelete(key("refresh-token") as CFDictionary) }
+
+    private static func key(_ account: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.shubhayan935.ernest.google", kSecAttrAccount: account]
+    }
+
+    private static func read(_ account: String) -> Data? {
+        var query = key(account)
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    private static func write(_ account: String, _ value: Data) -> Bool {
+        var item = key(account)
+        item[kSecValueData] = value
+        var status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(key(account) as CFDictionary, [kSecValueData: value] as CFDictionary)
+        }
+        return status == errSecSuccess
+    }
+}

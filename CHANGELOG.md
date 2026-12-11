@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Import Google Docs: paste a Docs link into ⌘T, or hover a Docs link in a page and click the Docs icon to pull it in as a subpage. The first import opens Google sign-in in your browser. Formatting and images come along for offline use, and tabs and linked docs become subpages.
 - Use the same Ernest dropdown for code languages, appearance and page width, with borderless text-field focus.
 - Scroll the last line of a page up to the middle of the editor, and see tooltips as soon as you hover.
 - Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.

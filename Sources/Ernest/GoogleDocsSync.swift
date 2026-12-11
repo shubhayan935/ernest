@@ -112,7 +112,7 @@ final class GoogleDocsSync {
         let library = library()
         if let link = library.googleLink(page) { return client.editorURL(link.document, tab: link.tab) }
         let prefix = String(page.dropLast(3)) + "/"
-        let linked = library.googleLinks().keys.map { String($0.dropLast(3)) + "/" }
+        let linked = library.googleLinks().keys.filter { $0.hasPrefix(prefix) }.map { String($0.dropLast(3)) + "/" }
         let tree = [page] + library.pages().map(\.id).filter { id in
             id.hasPrefix(prefix) && library.googleLink(id) == nil && !linked.contains { id.hasPrefix($0) }
         }

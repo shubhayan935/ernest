@@ -90,6 +90,11 @@ private func fixture(_ id: String) throws -> [String: Any] {
             ["textRun": ["content": "goals\n", "textStyle": ["link": ["headingId": "h.goals"]]]],
         ]]]]]])
     #expect(doc.tabs[0].markdown == "Before\n\n![Chart](ernest-gdoc-image://img)\n\nsee [goals](https://docs.google.com/document/d/\(planID)/edit)\n")
+    let heading = GoogleDocs.parse(["documentId": planID, "title": "Mixed",
+        "inlineObjects": ["img": ["inlineObjectProperties": ["embeddedObject": ["imageProperties": ["contentUri": "https://example.com/a.png"]]]]],
+        "body": ["content": [["paragraph": ["paragraphStyle": ["namedStyleType": "HEADING_2"], "elements": [
+            ["inlineObjectElement": ["inlineObjectId": "img"]], ["textRun": ["content": "Roadmap\n"]]]]]]]])
+    #expect(heading.tabs[0].markdown == "![](ernest-gdoc-image://img)\n\n## Roadmap\n")
 }
 
 @Test func importingATabLinkReturnsThatTabsPage() async throws {

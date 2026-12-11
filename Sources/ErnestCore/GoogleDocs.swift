@@ -133,7 +133,7 @@ private struct Converter {
                     for element in elements + [["inlineObjectElement": [:]]] {
                         guard element["inlineObjectElement"] != nil else { group.append(element); continue }
                         let text = inline(group), image = inline([element])
-                        if !text.isEmpty { output.append(blockSafe(text)) }
+                        if !text.isEmpty { output.append(styled(text, style)) }
                         if !image.isEmpty { output.append(image) }
                         group = []
                     }
@@ -160,15 +160,7 @@ private struct Converter {
                 }
                 flushList()
                 guard !text.isEmpty else { continue }
-                switch style["namedStyleType"] as? String ?? "" {
-                case "TITLE", "HEADING_1": output.append("# " + text)
-                case "HEADING_2": output.append("## " + text)
-                case "HEADING_3": output.append("### " + text)
-                case "HEADING_4": output.append("#### " + text)
-                case "HEADING_5": output.append("##### " + text)
-                case "HEADING_6": output.append("###### " + text)
-                default: output.append(blockSafe(text))
-                }
+                output.append(styled(text, style))
             } else if let table = element["table"] as? [String: Any] {
                 flushList()
                 let rows = (table["tableRows"] as? [[String: Any]] ?? []).map { row in
@@ -192,6 +184,18 @@ private struct Converter {
         let levels = ((lists[id] as? [String: Any])?["listProperties"] as? [String: Any])?["nestingLevels"] as? [[String: Any]] ?? []
         guard levels.indices.contains(level) else { return false }
         return Self.ordered.contains(levels[level]["glyphType"] as? String ?? "")
+    }
+
+    private func styled(_ text: String, _ style: [String: Any]) -> String {
+        switch style["namedStyleType"] as? String ?? "" {
+        case "TITLE", "HEADING_1": "# " + text
+        case "HEADING_2": "## " + text
+        case "HEADING_3": "### " + text
+        case "HEADING_4": "#### " + text
+        case "HEADING_5": "##### " + text
+        case "HEADING_6": "###### " + text
+        default: blockSafe(text)
+        }
     }
 
     private func blockSafe(_ text: String) -> String {

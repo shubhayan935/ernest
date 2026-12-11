@@ -110,6 +110,10 @@ final class GoogleDocsClient {
               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = json["access_token"] as? String else {
             if fields["grant_type"] == "refresh_token" { GoogleCredentials.clear() }
+            if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String == "invalid_client" {
+                GoogleCredentials.clearClient()
+                throw GoogleDocsClientError.rejectedClient
+            }
             throw GoogleDocsClientError.signInFailed
         }
         if let refresh = json["refresh_token"] as? String { GoogleCredentials.save(refresh) }
@@ -130,7 +134,7 @@ final class GoogleDocsClient {
 }
 
 enum GoogleDocsClientError: LocalizedError {
-    case notConfigured, noAccess, failed, signInFailed, cancelled, timedOut, invalidClient, keychain
+    case notConfigured, noAccess, failed, signInFailed, cancelled, timedOut, invalidClient, rejectedClient, keychain
 
     var errorDescription: String? {
         switch self {
@@ -138,6 +142,7 @@ enum GoogleDocsClientError: LocalizedError {
         case .noAccess: "Your Google account can’t open that doc. Ask its owner to share it with you."
         case .failed: "Ernest couldn’t reach Google Docs. Check your connection and try again."
         case .signInFailed: "Google sign-in didn’t finish. Try again."
+        case .rejectedClient: "Google didn’t accept that client ID and secret. Import again to enter them."
         case .cancelled: "Google sign-in was cancelled."
         case .timedOut: "Google sign-in timed out. Try again."
         case .invalidClient: "Paste a Desktop client ID ending in .apps.googleusercontent.com and its client secret."
@@ -245,6 +250,7 @@ enum GoogleCredentials {
     static func refreshToken() -> String? { read("refresh-token").flatMap { String(data: $0, encoding: .utf8) } }
     static func save(_ token: String) { _ = write("refresh-token", Data(token.utf8)) }
     static func clear() { SecItemDelete(key("refresh-token") as CFDictionary) }
+    static func clearClient() { SecItemDelete(key("oauth-client") as CFDictionary); clear() }
 
     private static func key(_ account: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.shubhayan935.ernest.google", kSecAttrAccount: account]

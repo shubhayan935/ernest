@@ -127,6 +127,18 @@ private struct Converter {
                     output.append("---")
                     continue
                 }
+                if paragraph["bullet"] == nil, elements.contains(where: { $0["inlineObjectElement"] != nil }) {
+                    flushList()
+                    var group: [[String: Any]] = []
+                    for element in elements + [["inlineObjectElement": [:]]] {
+                        guard element["inlineObjectElement"] != nil else { group.append(element); continue }
+                        let text = inline(group), image = inline([element])
+                        if !text.isEmpty { output.append(blockSafe(text)) }
+                        if !image.isEmpty { output.append(image) }
+                        group = []
+                    }
+                    continue
+                }
                 let text = inline(elements)
                 if let bullet = paragraph["bullet"] as? [String: Any] {
                     let listID = bullet["listId"] as? String ?? ""

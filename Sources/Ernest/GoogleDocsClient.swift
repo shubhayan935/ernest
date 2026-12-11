@@ -109,9 +109,10 @@ final class GoogleDocsClient {
         return (id, content.url!.absoluteString)
     }
 
-    func deleteFile(_ id: String) async {
-        guard let config = Config.current() else { return }
-        _ = try? await send(config.driveURL.appendingPathComponent(id), method: "DELETE")
+    @discardableResult
+    func deleteFile(_ id: String) async -> Bool {
+        guard let config = Config.current() else { return false }
+        return (try? await send(config.driveURL.appendingPathComponent(id), method: "DELETE")) != nil
     }
 
     private func send(_ url: URL, method: String = "GET", json: Any? = nil, body: Data? = nil, type: String? = nil) async throws -> Data {

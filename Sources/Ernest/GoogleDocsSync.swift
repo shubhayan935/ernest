@@ -80,6 +80,26 @@ final class GoogleDocsSync {
         }
     }
 
+    /// Moves queued sync state along with a renamed page and its subpages.
+    func moved(_ old: String, to new: String) {
+        let prefix = String(old.dropLast(3)) + "/", target = String(new.dropLast(3)) + "/"
+        func map(_ id: String) -> String? { id == old ? new : id.hasPrefix(prefix) ? target + id.dropFirst(prefix.count) : nil }
+        func move<Value>(_ values: inout [String: Value], _ from: String, _ to: String) {
+            if let value = values.removeValue(forKey: from) { values[to] = value }
+        }
+        for id in Set(states.keys).union(pending) {
+            guard let to = map(id) else { continue }
+            timers.removeValue(forKey: id)?.cancel()
+            move(&states, id, to); move(&messages, id, to); move(&firstEdit, id, to)
+            move(&lastEdit, id, to); move(&lastPush, id, to); move(&backoff, id, to)
+            if pending.remove(id) != nil {
+                pending.insert(to)
+                if states[to] != .paused { schedule(to) }
+            }
+        }
+        notify()
+    }
+
     func resolve(_ page: String, keep choice: String) async throws {
         if choice == "google" { try await pull(page) }
         else { await push(page, interactive: true, overwrite: true) }
@@ -92,7 +112,10 @@ final class GoogleDocsSync {
         let library = library()
         if let link = library.googleLink(page) { return client.editorURL(link.document, tab: link.tab) }
         let prefix = String(page.dropLast(3)) + "/"
-        let tree = [page] + library.pages().map(\.id).filter { $0.hasPrefix(prefix) }
+        let linked = library.googleLinks().keys.map { String($0.dropLast(3)) + "/" }
+        let tree = [page] + library.pages().map(\.id).filter { id in
+            id.hasPrefix(prefix) && library.googleLink(id) == nil && !linked.contains { id.hasPrefix($0) }
+        }
         let title = { (id: String) in (id as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards]) }
         let parent = { (id: String) in ((id as NSString).deletingLastPathComponent) + ".md" }
 
@@ -137,13 +160,15 @@ final class GoogleDocsSync {
             edits.append((id, GoogleDocsEdit(tab: body, tabID: tab, to: blocks), DocBlocks.signature(blocks)))
         }
         let (images, uploaded) = try await uploadImages(Set(edits.flatMap { $0.1.images }))
-        defer { Task { for id in uploaded { await client.deleteFile(id) } } }
+        defer { Task { for id in uploaded { await self.discard(id) } } }
         let changes = edits.flatMap { $0.1.requests(images: images) }
         let revision = changes.isEmpty ? json["revisionId"] as? String ?? ""
             : try await client.batchUpdate(document, changes, revision: json["revisionId"] as? String).revision
         for (id, _, signature) in edits {
             try library.setGoogleLink(id, GoogleLink(document: document, tab: tabs[id] ?? "", revision: revision, synced: signature))
             states[id] = .synced
+            let now = DocBlocks.parse(try library.read(id)["markdown"] as? String ?? "", link: resolver)
+            if DocBlocks.signature(now) != signature { edited(id) }
         }
         notify()
         return client.editorURL(document)
@@ -226,7 +251,7 @@ final class GoogleDocsSync {
             set(page, .offline, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             schedule(page, after: wait)
         }
-        for id in uploaded { await client.deleteFile(id) }
+        for id in uploaded { await discard(id) }
     }
 
     private func pull(_ page: String) async throws {
@@ -234,6 +259,7 @@ final class GoogleDocsSync {
         guard var link = library.googleLink(page) else { return }
         set(page, .syncing)
         do {
+            let before = try library.read(page)["markdown"] as? String
             let json = try await client.documentJSON(link.document)
             let doc = GoogleDocs.parse(json)
             func find(_ tabs: [GoogleDocTab]) -> GoogleDocTab? {
@@ -251,7 +277,7 @@ final class GoogleDocsSync {
             let markdown = GoogleDocsImport.markdown(tab, images: images) { document, tab in
                 links.filter { $0.value.document == document && (tab == nil || $0.value.tab == tab) }.keys.min { $0.count < $1.count }
             }
-            _ = try library.save(page, markdown: markdown, previous: nil, sidecars: [:])
+            _ = try library.save(page, markdown: markdown, previous: before, sidecars: [:])
             link.revision = doc.revision
             link.synced = tab.signature
             link.dirty = false
@@ -274,6 +300,14 @@ final class GoogleDocsSync {
             uploaded.append(file.id)
         }
         return (images, uploaded)
+    }
+
+    /// Deletes an image Ernest shared for Docs to fetch, retrying so the public copy doesn't outlive the insert.
+    private func discard(_ file: String) async {
+        for attempt in 0..<4 {
+            if await client.deleteFile(file) { return }
+            try? await Task.sleep(for: .seconds(Double(2 << attempt)))
+        }
     }
 
     private func set(_ page: String, _ state: State, _ message: String? = nil) {

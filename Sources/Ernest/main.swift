@@ -352,7 +352,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                 }
             }
             index.rebuild(library)
-            googleSync.notify()
+            googleSync.moved(page, to: target)
             return target
         case "trash":
             try library.remove(page)

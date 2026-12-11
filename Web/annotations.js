@@ -1,6 +1,24 @@
 import { Mark, markInputRule, mergeAttributes } from '@tiptap/core'
 import Highlight from '@tiptap/extension-highlight'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+
+function commentAtCaret(state, type) {
+  const cursor = state.selection instanceof TextSelection && state.selection.$cursor
+  return cursor ? type.isInSet(cursor.marks()) : undefined
+}
+
+function commentCaretDecorations(doc, comment) {
+  if (!comment) return DecorationSet.empty
+  const decorations = []
+  doc.descendants((node, pos) => {
+    if (node.isInline && comment.isInSet(node.marks)) {
+      decorations.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'comment-caret' }))
+    }
+  })
+  return DecorationSet.create(doc, decorations)
+}
 
 const Comment = Mark.create({
   name: 'comment',
@@ -8,6 +26,23 @@ const Comment = Mark.create({
   addAttributes() { return { thread: { default: null, parseHTML: el => el.dataset.thread, renderHTML: a => ({ 'data-thread': a.thread }) } } },
   parseHTML() { return [{ tag: 'span[data-thread]' }] },
   renderHTML({ HTMLAttributes }) { return ['span', mergeAttributes(HTMLAttributes, { class: 'comment-mark' }), 0] },
+  addProseMirrorPlugins() {
+    const type = this.type
+    const key = new PluginKey('commentCaret')
+    return [new Plugin({
+      key,
+      state: {
+        init: (_, state) => commentCaretDecorations(state.doc, commentAtCaret(state, type)),
+        apply(tr, decorations, oldState, state) {
+          const comment = commentAtCaret(state, type)
+          const previous = commentAtCaret(oldState, type)
+          if (!tr.docChanged && comment?.attrs.thread === previous?.attrs.thread) return decorations
+          return commentCaretDecorations(state.doc, comment)
+        },
+      },
+      props: { decorations: state => key.getState(state) },
+    })]
+  },
   renderMarkdown: (node, h) => h.renderChildren(node),
 })
 

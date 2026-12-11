@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { DOMSerializer } from '@tiptap/pm/model'
-import { EditorState } from '@tiptap/pm/state'
+import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { markdownExtensions } from './markdown.js'
 import { HighlightedCodeBlock } from './codeBlock.js'
 import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
@@ -55,6 +55,36 @@ test('comment draft anchoring follows the draft range instead of the editor care
   assert.equal(canAnchorComment(editor, paragraph), true)
   editor.commands.setTextSelection(paragraph.from)
   assert.equal(canAnchorComment(editor, code), false)
+  editor.destroy()
+})
+
+test('only the comment containing the text caret gets shadow decorations', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Alpha beta gamma' }] }] },
+  })
+  const plugin = editor.extensionManager.plugins.find(plugin => plugin.key.startsWith('commentCaret$'))
+  let state = editor.state.reconfigure({ plugins: [plugin] })
+  const { bold, comment } = state.schema.marks
+  state = state.apply(state.tr
+    .addMark(1, 6, comment.create({ thread: 'alpha' }))
+    .addMark(3, 6, bold.create())
+    .addMark(12, 17, comment.create({ thread: 'gamma' })))
+
+  const shadowRanges = (from, to) => {
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)))
+    return plugin.props.decorations(state).find().map(({ from, to }) => [from, to])
+  }
+  assert.deepEqual(shadowRanges(3), [[1, 3], [3, 6]])
+  assert.deepEqual(shadowRanges(14), [[12, 17]])
+  assert.deepEqual(shadowRanges(9), [])
+  assert.deepEqual(shadowRanges(6), [])
+  assert.deepEqual(shadowRanges(12), [])
+  assert.deepEqual(shadowRanges(2, 4), [])
+  assert.deepEqual(shadowRanges(2), [[1, 3], [3, 6]])
+  state = state.apply(state.tr.insertText('x'))
+  assert.deepEqual(plugin.props.decorations(state).find().map(({ from, to }) => [from, to]), [[1, 4], [4, 7]])
   editor.destroy()
 })
 

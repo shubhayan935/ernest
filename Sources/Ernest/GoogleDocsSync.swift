@@ -256,6 +256,7 @@ final class GoogleDocsSync {
             set(page, .offline, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             schedule(page, after: wait)
         }
+        renames[page] = nil
         for id in uploaded { await discard(id) }
     }
 

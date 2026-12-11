@@ -332,7 +332,4 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .doc-link-button:disabled .google-docs-logo{animation:update-fade 1.2s infinite}
 @media(hover:hover) and (pointer:fine){.doc-link-button:not(:disabled):hover{background:var(--hover)}}
 @keyframes doc-link-in{from{opacity:0;scale:.92}}
-.google-connect label{display:grid;gap:4px;margin-bottom:10px;font-size:12px;color:var(--text2)}
-.google-connect input{width:100%;padding:7px 8px;border-radius:6px;background:var(--hover);color:var(--text);font:12px var(--ui)}
-.google-connect .google-file{margin-right:auto}
 @media(prefers-reduced-motion:reduce){.doc-link-button,.doc-link-button:disabled .google-docs-logo{animation:none}}

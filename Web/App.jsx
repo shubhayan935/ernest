@@ -16,7 +16,7 @@ import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { observeSelectionToolbar } from './selectionToolbar'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
-import { ConnectGoogleDocs, GoogleDocsLogo } from './GoogleDocs'
+import { GoogleDocsLogo } from './GoogleDocs'
 import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import './style.css'
@@ -82,7 +82,6 @@ function App() {
   const [menu, setMenu] = useState(null)
   const [docLink, setDocLink] = useState(null)
   const [importing, setImporting] = useState('')
-  const [googleConnect, setGoogleConnect] = useState(null)
   const docLinkTimer = useRef()
   const composingComment = overlay === 'comment'
   const hasCommentPane = composingComment || comments.length > 0
@@ -230,8 +229,6 @@ function App() {
 
   async function importGoogleDoc(href, asSubpage = false) {
     if (importing) return
-    const client = await send('googleClient')
-    if (!client.connected) { setGoogleConnect({ clientID: client.clientID, href, asSubpage }); return }
     const parent = asSubpage ? state.current.id : null
     setImporting(href); setError('')
     try {
@@ -251,13 +248,6 @@ function App() {
       setNotice('Imported “' + names(id).at(-1) + '”')
     } catch {} finally { setImporting(''); setDocLink(null) }
   }
-  async function connectGoogle(clientID, clientSecret) {
-    const pending = googleConnect
-    try { await native('saveGoogleClient', { clientID, clientSecret }) } catch (err) { setGoogleConnect({ ...pending, message: err.message }); return }
-    setGoogleConnect(null)
-    importGoogleDoc(pending.href, pending.asSubpage).catch(() => {})
-  }
-
   function send(action, params) {
     return native(action, params).catch(err => { setError(err.message); throw err })
   }
@@ -1212,8 +1202,6 @@ function App() {
       onPointerLeave={() => { if (!importing) docLinkTimer.current = setTimeout(() => setDocLink(null), 280) }}
       onMouseDown={event => event.preventDefault()} onClick={() => importGoogleDoc(docLink.href, true).catch(() => {})}>
       <GoogleDocsLogo size={14} />{importing === docLink.href && <span>Importing…</span>}</button>}
-    {googleConnect && <ConnectGoogleDocs clientID={googleConnect.clientID} message={googleConnect.message}
-      connect={(id, secret) => connectGoogle(id, secret).catch(() => {})} dismiss={() => setGoogleConnect(null)} />}
     <div className="update-anchor" ref={updateAnchor}>
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
         dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />

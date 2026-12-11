@@ -5,6 +5,8 @@ Run it, then launch Ernest with:
   ERNEST_GOOGLE_AUTH_URL=http://127.0.0.1:8737/auth
   ERNEST_GOOGLE_TOKEN_URL=http://127.0.0.1:8737/token
   ERNEST_GOOGLE_DOCS_URL=http://127.0.0.1:8737/v1/documents
+Google sends the code back through Ernest's com.googleusercontent.apps.* URL scheme,
+and the token endpoint rejects any client_secret.
 """
 import html, json, struct, sys, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,9 +61,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()).items()}
-        if self.path != "/token" or not form.get("client_secret"):
+        if self.path != "/token" or "client_secret" in form or not form.get("client_id"):
             return self.reply(400, '{"error":"invalid_client"}')
-        if form.get("grant_type") == "authorization_code" and (form.get("code") != CODE or not form.get("code_verifier")):
+        if form.get("grant_type") == "authorization_code" and (form.get("code") != CODE or not form.get("code_verifier")
+                                                               or not form.get("redirect_uri", "").startswith("com.googleusercontent.apps.")):
             return self.reply(400, '{"error":"invalid_grant"}')
         self.reply(200, json.dumps({"access_token": TOKEN, "expires_in": 3600, "refresh_token": "mock-refresh-token"}))
 

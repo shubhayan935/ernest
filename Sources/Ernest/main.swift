@@ -59,6 +59,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { _ = googleDocs.handleRedirect(url) }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
         return false
@@ -368,12 +372,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             case "Minimize": web.window?.miniaturize(nil)
             default: web.window?.zoom(nil)
             }
-        case "googleClient":
-            let client = GoogleCredentials.client()
-            return ["clientID": client?.id ?? GoogleCredentials.defaultClientID, "connected": client != nil]
-        case "saveGoogleClient":
-            try GoogleCredentials.saveClient(id: params["clientID"] as? String ?? "", secret: params["clientSecret"] as? String ?? "")
-            return NSNull()
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
         case "editCommand":
             switch text {

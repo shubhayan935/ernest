@@ -68,7 +68,7 @@ final class GoogleDocsClient {
     private func signIn(_ config: Config) async throws -> String {
         let verifier = Self.randomString(), state = Self.randomString()
         let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let receiver = try LoopbackReceiver()
+        let receiver = try LoopbackReceiver(state: state)
         let redirect = "http://127.0.0.1:\(try await receiver.start())"
         var components = URLComponents(url: config.authURL, resolvingAgainstBaseURL: false)!
         components.queryItems = [
@@ -153,8 +153,10 @@ private final class LoopbackReceiver: @unchecked Sendable {
     private var ready: CheckedContinuation<UInt16, Error>?
     private var waiting: CheckedContinuation<[String: String], Error>?
     private var result: Result<[String: String], Error>?
+    private let state: String
 
-    init() throws {
+    init(state: String) throws {
+        self.state = state
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters)
@@ -201,7 +203,7 @@ private final class LoopbackReceiver: @unchecked Sendable {
             let target = line.split(separator: " ").dropFirst().first.map(String.init) ?? ""
             let items = URLComponents(string: "http://127.0.0.1" + target)?.queryItems ?? []
             let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
-            let handled = query["code"] != nil || query["error"] != nil
+            let handled = query["state"] == self.state && (query["code"] != nil || query["error"] != nil)
             let body = handled
                 ? "<!doctype html><meta charset=utf-8><title>Ernest</title><body style=\"font:16px -apple-system;margin:4em;text-align:center\">You’re signed in. Return to Ernest to finish importing.</body>"
                 : "Not found"

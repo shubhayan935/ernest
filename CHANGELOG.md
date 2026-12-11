@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use the same Ernest dropdown for code languages, appearance and page width, with borderless text-field focus.
 - Scroll the last line of a page up to the middle of the editor, and see tooltips as soon as you hover.
 - Update Ernest in the app: connect with GitHub CLI or a Keychain token, then click **Restart** when a verified update is ready. Ernest saves your edits, reopens your tabs, and shows what shipped. The Ernest menu can restore the previous build.
 - Warm Ink brings charcoal accents to light mode and off-white accents to dark mode across the app.

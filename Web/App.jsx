@@ -7,6 +7,7 @@ import { canAnchorComment } from './annotations'
 import { blockElements, installBlockDrag } from './blockDrag'
 import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, searchCommand, vectors } from './commands'
+import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { showHoverTooltips } from './tooltips'
@@ -25,6 +26,8 @@ function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
 const tabDragType = 'text/x-ernest-tab'
+const appearances = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]
+const pageWidths = [[0, 'Narrow'], [1, 'Normal'], [2, 'Wide']]
 
 function App() {
   const [pages, setPages] = useState([])
@@ -1218,8 +1221,8 @@ function App() {
           <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
         {overlay === 'link' && <><input autoFocus aria-label="Hyperlink address" placeholder="Paste a URL…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
-        {overlay === 'settings' && <div className="modal-options"><label>Appearance <select value={theme} onChange={e => setTheme(e.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-          <label>Page width <select value={width} onChange={e => setWidth(Number(e.target.value))}><option value={0}>Narrow</option><option value={1}>Normal</option><option value={2}>Wide</option></select></label>
+        {overlay === 'settings' && <div className="modal-options"><div className="setting-row">Appearance <Dropdown label="Appearance" options={appearances} value={theme} change={setTheme} /></div>
+          <div className="setting-row">Page width <Dropdown label="Page width" options={pageWidths} value={width} change={setWidth} /></div>
           <button onClick={() => doRun('reveal')}>Open local library in Finder</button>
           <button onClick={() => { setOverlay(''); send('checkForUpdates').catch(() => {}) }}>Check for Updates…</button>
           <span>Ernest {version} · Local only</span></div>}
@@ -1282,9 +1285,9 @@ function ContextMenu({ menu, dismiss }) {
       window.removeEventListener('blur', dismiss)
     }
   }, [dismiss])
-  return <div ref={ref} className="context-menu" role="menu" aria-label="Actions" onMouseDown={event => event.preventDefault()}>
+  return <div ref={ref} className="menu-surface context-menu" role="menu" aria-label="Actions" onMouseDown={event => event.preventDefault()}>
     {menu.items.map((item, i) => item ?
-      <button key={item.label} role="menuitem" tabIndex={-1} onClick={() => {
+      <button key={item.label} className="menu-row" role="menuitem" tabIndex={-1} onClick={() => {
         dismiss()
         Promise.resolve(item.action()).catch(() => {})
       }}>{item.label}</button> : <div key={i} role="separator" />)}

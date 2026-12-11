@@ -1,5 +1,6 @@
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { common, createLowlight } from 'lowlight'
+import { createDropdown } from './dropdown.js'
 
 const highlighter = createLowlight(common)
 const withoutIni = highlighter.listLanguages().filter(language => language !== 'ini')
@@ -22,6 +23,8 @@ const labels = {
 const languages = lowlight.listLanguages()
   .map(language => [language, labels[language] ?? language])
   .sort((a, b) => a[1].localeCompare(b[1]))
+const autoLanguage = ['', 'Auto-detect']
+const languageOptions = [autoLanguage, ...languages]
 
 export const HighlightedCodeBlock = CodeBlockLowlight.extend({
   addNodeView() {
@@ -32,43 +35,32 @@ export const HighlightedCodeBlock = CodeBlockLowlight.extend({
       const toolbar = document.createElement('div')
       toolbar.className = 'code-block-toolbar'
       toolbar.contentEditable = 'false'
-      const picker = document.createElement('select')
-      picker.setAttribute('aria-label', 'Code block language')
-      picker.add(new Option('Auto-detect', ''))
-      for (const [value, label] of languages) picker.add(new Option(label, value))
-      toolbar.append(picker)
+      const picker = createDropdown('Code block language', value => {
+        const pos = getPos()
+        if (!editor.isEditable || typeof pos !== 'number') return
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, language: value || null }))
+      })
+      toolbar.append(picker.element)
       const pre = document.createElement('pre')
       const code = document.createElement('code')
       code.spellcheck = false
       pre.append(code)
       dom.append(toolbar, pre)
 
-      let extraOption
       function showLanguage(language) {
-        extraOption?.remove()
-        extraOption = undefined
-        if (language && !languages.some(([value]) => value === language)) {
-          extraOption = new Option(language, language)
-          picker.add(extraOption, 1)
-        }
-        picker.value = language ?? ''
+        const items = language && !languages.some(([value]) => value === language)
+          ? [autoLanguage, [language, language], ...languages] : languageOptions
+        picker.set(items, language ?? '')
         code.className = language ? languageClassPrefix + language : ''
       }
       showLanguage(node.attrs.language)
-      picker.addEventListener('change', () => {
-        const pos = getPos()
-        if (!editor.isEditable || typeof pos !== 'number') {
-          picker.value = node.attrs.language ?? ''
-          return
-        }
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, language: picker.value || null }))
-      })
 
       return {
         dom,
         contentDOM: code,
         stopEvent: event => toolbar.contains(event.target),
         ignoreMutation: mutation => mutation.type !== 'selection' && !code.contains(mutation.target),
+        destroy: picker.destroy,
         update(next) {
           if (next.type !== node.type) return false
           if (next.attrs.language !== node.attrs.language) showLanguage(next.attrs.language)

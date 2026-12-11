@@ -57,7 +57,7 @@ function Diagram({ value, change }) {
       frame.current?.focus({ preventScroll: true })
       return
     }
-    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.target.isContentEditable && !event.target.closest('textarea,input,select')) {
+    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.target.isContentEditable && !event.target.closest('textarea,input')) {
       event.preventDefault()
       event.stopPropagation()
       const remaining = deleteCanvasSelection(nodes, edges)

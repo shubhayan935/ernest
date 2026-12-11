@@ -187,7 +187,7 @@ function App() {
 
   useEffect(() => {
     if (!editor) return
-    return installBlockDrag(editor, writing.current, () => {
+    return installBlockDrag(editor, writing.current, scroller.current, () => {
       setSelection(null)
       setSlash(null)
     })

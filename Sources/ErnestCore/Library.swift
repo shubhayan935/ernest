@@ -165,7 +165,9 @@ public struct Library {
                 let folder = file.deletingLastPathComponent()
                 let title = String(file.deletingPathExtension().lastPathComponent.prefix(43)) + " (disk conflict)"
                 let copy = availableFile(in: folder, title: title)
-                try write(disk, markdown: onDisk ?? "", metadata: disk, to: copy, writeBody: true)
+                var backup = disk
+                backup.removeValue(forKey: "googleDoc")
+                try write(disk, markdown: onDisk ?? "", metadata: backup, to: copy, writeBody: true)
                 conflictCopy = String(copy.path.dropFirst(root.path.count + 1))
             }
         } else if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }

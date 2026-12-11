@@ -30,10 +30,13 @@ import Testing
     try library.save(id, markdown: "Draft", previous: "Draft", sidecars: [
         "comments": comments, "marks": marks, "canvases": [canvas: ["nodes": [], "edges": []]],
     ])
+    try library.setGoogleLink(id, GoogleLink(document: "doc", tab: "t.0", revision: "rev-1", synced: "", dirty: true))
     let result = try library.save(id, markdown: "My draft", previous: nil, sidecars: [
         "comments": [], "marks": [], "canvases": [:],
     ], expectedRevision: before)
     let copy = try #require(result["conflictCopy"] as? String)
+    #expect(library.googleLink(copy) == nil)
+    #expect(library.googleLink(id)?.document == "doc")
     let disk = try library.read(copy)
     #expect(disk["markdown"] as? String == "Draft")
     #expect(disk["comments"] as? [[String: String]] == comments)

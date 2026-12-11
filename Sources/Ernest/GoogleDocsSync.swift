@@ -27,6 +27,8 @@ final class GoogleDocsSync {
     private var backoff: [String: TimeInterval] = [:]
     private var timers: [String: Task<Void, Never>] = [:]
     private var pushes: [String: Task<Void, Never>] = [:]
+    /// New paths of pages renamed while a push for them was in flight, so the push records its result there.
+    private var renames: [String: String] = [:]
 
     init(client: GoogleDocsClient, library: @escaping () -> Library) {
         self.client = client
@@ -90,6 +92,7 @@ final class GoogleDocsSync {
         for id in Set(states.keys).union(pending) {
             guard let to = map(id) else { continue }
             timers.removeValue(forKey: id)?.cancel()
+            if pushes[id] != nil { renames[id] = to }
             move(&states, id, to); move(&messages, id, to); move(&firstEdit, id, to)
             move(&lastEdit, id, to); move(&lastPush, id, to); move(&backoff, id, to)
             if pending.remove(id) != nil {
@@ -232,9 +235,7 @@ final class GoogleDocsSync {
                     revision = try await client.batchUpdate(link.document, edit.requests(images: images), revision: revision).revision
                 }
             }
-            // A tab belongs to one page, so this finds the page even if it was renamed during the push.
-            let page = library.googleLink(page) != nil ? page
-                : library.googleLinks().first { $0.value.document == link.document && $0.value.tab == link.tab }?.key ?? page
+            let page = renamed(page)
             link = library.googleLink(page) ?? link
             link.revision = revision
             link.synced = signature
@@ -311,6 +312,12 @@ final class GoogleDocsSync {
             if await client.deleteFile(file) { return }
             try? await Task.sleep(for: .seconds(Double(2 << attempt)))
         }
+    }
+
+    private func renamed(_ page: String) -> String {
+        var current = page
+        while let next = renames.removeValue(forKey: current) { current = next }
+        return current
     }
 
     private func set(_ page: String, _ state: State, _ message: String? = nil) {

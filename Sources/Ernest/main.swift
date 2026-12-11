@@ -13,6 +13,7 @@ private final class ErnestWebView: WKWebView {
 @MainActor
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
+    private let googleDocs = GoogleDocsClient()
     private var index: SearchIndex!
     private var window: NSWindow?
     private var quitAttempt: UUID?
@@ -194,8 +195,23 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             }
             return
         }
+        if action == "importGoogleDoc" {
+            Task { @MainActor in
+                do { respond(web, sequence, result: try await importGoogleDoc(params)) }
+                catch { respond(web, sequence, error: error.localizedDescription) }
+            }
+            return
+        }
         do { respond(web, sequence, result: try handle(action, params, web: web)) }
         catch { respond(web, sequence, error: error.localizedDescription) }
+    }
+
+    private func importGoogleDoc(_ params: [String: Any]) async throws -> String {
+        let client = googleDocs
+        let bundle = try await GoogleDocsImport.fetch(params["text"] as? String ?? "",
+                                                      document: { id in try await client.document(id) },
+                                                      image: { url in try await client.image(url) })
+        return try GoogleDocsImport.write(bundle, parent: params["parent"] as? String, to: library)
     }
 
     private func respond(_ web: WKWebView, _ sequence: Int, result: Any = NSNull(), error: String? = nil) {
@@ -350,6 +366,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             case "Minimize": web.window?.miniaturize(nil)
             default: web.window?.zoom(nil)
             }
+        case "googleClient":
+            let client = GoogleCredentials.client()
+            return ["clientID": client?.id ?? GoogleCredentials.defaultClientID, "connected": client != nil]
+        case "saveGoogleClient":
+            try GoogleCredentials.saveClient(id: params["clientID"] as? String ?? "", secret: params["clientSecret"] as? String ?? "")
+            return NSNull()
         case "pasteboard": return NSPasteboard.general.string(forType: .string) ?? ""
         case "editCommand":
             switch text {

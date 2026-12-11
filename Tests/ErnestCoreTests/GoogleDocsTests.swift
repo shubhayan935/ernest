@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+@testable import ErnestCore
+
+private let planID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
+private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
+
+private func fixture(_ id: String) throws -> [String: Any] {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/google-docs/\(id).json")
+    return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+}
+
+@Test func googleDocLinksAreRecognized() {
+    #expect(GoogleDocs.documentID(in: "https://docs.google.com/document/d/\(planID)/edit?tab=t.0") == planID)
+    #expect(GoogleDocs.documentID(in: " https://docs.google.com/document/u/1/d/\(planID)/view ") == planID)
+    #expect(GoogleDocs.documentID(in: "https://docs.google.com/spreadsheets/d/\(planID)/edit") == nil)
+    #expect(GoogleDocs.documentID(in: "https://example.com/document/d/\(planID)") == nil)
+    #expect(GoogleDocs.documentID(in: "not a link") == nil)
+    #expect(GoogleDocs.tabID(in: "https://docs.google.com/document/d/\(planID)/edit?tab=t.details") == "t.details")
+}
+
+@Test func tabsKeepTheirFormattingAndNesting() throws {
+    let doc = GoogleDocs.parse(try fixture(planID))
+    #expect(doc.title == "Launch plan")
+    #expect(doc.tabs.map(\.title) == ["Overview", "Details"])
+    #expect(doc.tabs[1].children.map(\.title) == ["Appendix"])
+    let overview = doc.tabs[0].markdown
+    #expect(overview.hasPrefix("# Launch plan\n\n# Goals\n\n"))
+    #expect(overview.contains("Ship **offline** first, *then* sync. See [the research doc](https://docs.google.com/document/d/\(researchID)/edit) and [details](ernest-gdoc-tab://\(planID)/t.details). Run `npm test`."))
+    #expect(overview.contains("- First point\n  - Nested point\n- Second point\n\n1. Step one\n2. Step two"))
+    #expect(overview.contains("![Roadmap](ernest-gdoc-image://kix.image1)"))
+    #expect(overview.contains("| Owner | Date |\n| --- | --- |\n| Ada | May 2 |"))
+    #expect(overview.contains("~~Removed~~"))
+    #expect(doc.tabs[0].images["kix.image1"]?.absoluteString == "http://127.0.0.1:8737/images/roadmap.png")
+    #expect(doc.tabs[1].markdown == "## Details\n\nBudget is 5 \\* 3 \\[approx\\].\n")
+}
+
+@Test func linkedDocumentsAreFoundOnceAndResolved() throws {
+    let doc = GoogleDocs.parse(try fixture(planID))
+    #expect(doc.linkedDocumentIDs == [researchID])
+    #expect(GoogleDocs.parse(try fixture(researchID)).linkedDocumentIDs == [planID])
+    let resolved = GoogleDocs.resolve(doc.tabs[0].markdown) { target in
+        GoogleDocs.documentID(in: target) == researchID ? "ernest://page/Research.md" : nil
+    }
+    #expect(resolved.contains("[the research doc](ernest://page/Research.md)"))
+    #expect(resolved.contains("](ernest-gdoc-image://kix.image1)"))
+}
+
+@Test func legacyDocumentsWithoutTabsBecomeOnePage() {
+    let doc = GoogleDocs.parse(["documentId": planID, "title": "Old doc", "body": ["content": [
+        ["paragraph": ["elements": [["textRun": ["content": "# not a heading\n"]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "1. not a list\n"]]]]],
+    ]]])
+    #expect(doc.tabs.count == 1)
+    #expect(doc.tabs[0].markdown == "\\# not a heading\n\n1\\. not a list\n")
+}
+
+@Test func importWritesTabsLinkedDocsAndOfflineImages() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let docs = [planID: try Data(JSONSerialization.data(withJSONObject: fixture(planID))),
+                researchID: try Data(JSONSerialization.data(withJSONObject: fixture(researchID)))]
+    let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+    let bundle = try await GoogleDocsImport.fetch("https://docs.google.com/document/d/\(planID)/edit",
+        document: { id in try #require(docs[id]) }, image: { _ in (png, nil) })
+    let page = try GoogleDocsImport.write(bundle, parent: nil, to: library)
+    #expect(page == "Launch plan.md")
+    #expect(Set(library.pages().map(\.id)) == ["Launch plan.md", "Launch plan/Details.md", "Launch plan/Details/Appendix.md",
+                                                "Launch plan/Research notes.md"])
+    let overview = try String(contentsOf: library.url(page), encoding: .utf8)
+    #expect(overview.contains("[the research doc](ernest://page/Launch%20plan/Research%20notes.md)"))
+    #expect(overview.contains("[details](ernest://page/Launch%20plan/Details.md)"))
+    #expect(overview.contains("![Roadmap](data:image/png;base64,\(png.base64EncodedString()))"))
+    let research = try String(contentsOf: library.url("Launch plan/Research notes.md"), encoding: .utf8)
+    #expect(research.contains("[the plan](ernest://page/Launch%20plan.md)"))
+    await #expect(throws: GoogleDocsError.notADocument) {
+        try await GoogleDocsImport.fetch("https://example.com", document: { _ in Data() }, image: { _ in (Data(), nil) })
+    }
+}

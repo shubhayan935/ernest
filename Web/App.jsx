@@ -16,6 +16,8 @@ import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
 import { observeSelectionToolbar } from './selectionToolbar'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
+import { ConnectGoogleDocs, GoogleDocsLogo } from './GoogleDocs'
+import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import './style.css'
 
@@ -78,6 +80,10 @@ function App() {
   const [notice, setNotice] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
   const [menu, setMenu] = useState(null)
+  const [docLink, setDocLink] = useState(null)
+  const [importing, setImporting] = useState('')
+  const [googleConnect, setGoogleConnect] = useState(null)
+  const docLinkTimer = useRef()
   const composingComment = overlay === 'comment'
   const hasCommentPane = composingComment || comments.length > 0
   const commentPaneOpen = composingComment || (!focus && showComments && hasCommentPane)
@@ -200,6 +206,57 @@ function App() {
       scroller.current, pageArea.current, writing.current,
     ])
   }, [editor, toolbarSelection, sidebar, commentPaneOpen, focus])
+
+  useEffect(() => {
+    const dom = editor?.view.dom
+    if (!dom) return
+    const over = event => {
+      const anchor = event.target.closest?.('a[href]')
+      if (!anchor || !isGoogleDocLink(anchor.getAttribute('href'))) return
+      clearTimeout(docLinkTimer.current)
+      const { right, top, height } = anchor.getClientRects()[anchor.getClientRects().length - 1] ?? anchor.getBoundingClientRect()
+      setDocLink({ href: anchor.getAttribute('href'), left: right + 4, top: top + height / 2 })
+    }
+    const out = event => {
+      if (event.target.closest?.('a[href]') && !event.relatedTarget?.closest?.('.doc-link-button')) {
+        clearTimeout(docLinkTimer.current)
+        docLinkTimer.current = setTimeout(() => setDocLink(null), 280)
+      }
+    }
+    dom.addEventListener('pointerover', over)
+    dom.addEventListener('pointerout', out)
+    return () => { dom.removeEventListener('pointerover', over); dom.removeEventListener('pointerout', out) }
+  }, [editor])
+
+  async function importGoogleDoc(href, asSubpage = false) {
+    if (importing) return
+    const client = await send('googleClient')
+    if (!client.connected) { setGoogleConnect({ clientID: client.clientID, href, asSubpage }); return }
+    const parent = asSubpage ? state.current.id : null
+    setImporting(href); setError('')
+    try {
+      const id = await send('importGoogleDoc', parent ? { text: href, parent } : { text: href })
+      await refresh()
+      if (parent && state.current.id === parent && editor) {
+        const { state: doc } = editor, type = doc.schema.marks.link, tr = doc.tr
+        doc.doc.descendants((node, pos) => {
+          const mark = node.isText && node.marks.find(mark => mark.type === type && mark.attrs.href === href)
+          if (mark) tr.addMark(pos, pos + node.nodeSize, type.create({ ...mark.attrs, href: pageLink(id) }))
+        })
+        if (tr.docChanged) editor.view.dispatch(tr)
+      } else if (!parent) {
+        setOverlay('')
+        await open(id, { newTab: true })
+      }
+      setNotice('Imported “' + names(id).at(-1) + '”')
+    } catch {} finally { setImporting(''); setDocLink(null) }
+  }
+  async function connectGoogle(clientID, clientSecret) {
+    const pending = googleConnect
+    try { await native('saveGoogleClient', { clientID, clientSecret }) } catch (err) { setGoogleConnect({ ...pending, message: err.message }); return }
+    setGoogleConnect(null)
+    importGoogleDoc(pending.href, pending.asSubpage).catch(() => {})
+  }
 
   function send(action, params) {
     return native(action, params).catch(err => { setError(err.message); throw err })
@@ -884,7 +941,8 @@ function App() {
       e.preventDefault(); choose(i => Math.max(0, Math.min(results.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (overlay === 'newTab' && !query && !e.metaKey) { setOverlay(''); doRun('newPage') }
+      if (overlay === 'newTab' && isGoogleDocLink(query)) importGoogleDoc(query.trim()).catch(() => {})
+      else if (overlay === 'newTab' && !query && !e.metaKey) { setOverlay(''); doRun('newPage') }
       else resultAction(results[chosen], e.metaKey)
     } else if (e.key === 'Backspace' && query.endsWith(']')) {
       e.preventDefault(); setQuery(splitSearch(query).query)
@@ -1107,6 +1165,7 @@ function App() {
       <main ref={scroller} className="scroll" onScroll={() => {
         if (selection) setSelection(null)
         if (slash) setSlash(null)
+        if (docLink && !importing) setDocLink(null)
       }}>
         <div className="page-area" ref={pageArea} data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
           <article>
@@ -1147,6 +1206,14 @@ function App() {
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
+    {docLink && <button className="doc-link-button" style={{ left: docLink.left, top: docLink.top }} disabled={!!importing}
+      aria-label="Import as subpage" data-tooltip={importing ? undefined : 'Import as subpage'}
+      onPointerEnter={() => clearTimeout(docLinkTimer.current)}
+      onPointerLeave={() => { if (!importing) docLinkTimer.current = setTimeout(() => setDocLink(null), 280) }}
+      onMouseDown={event => event.preventDefault()} onClick={() => importGoogleDoc(docLink.href, true).catch(() => {})}>
+      <GoogleDocsLogo size={14} />{importing === docLink.href && <span>Importing…</span>}</button>}
+    {googleConnect && <ConnectGoogleDocs clientID={googleConnect.clientID} message={googleConnect.message}
+      connect={(id, secret) => connectGoogle(id, secret).catch(() => {})} dismiss={() => setGoogleConnect(null)} />}
     <div className="update-anchor" ref={updateAnchor}>
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
         dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />
@@ -1202,8 +1269,11 @@ function App() {
           placeholder={overlay === 'newTab' ? 'Open a page or create a new one…' : 'Find anything…'} onKeyDown={chooseResult} onChange={e => setQuery(e.target.value)} /><kbd>Esc</kbd></div>
         {hint && <div className="hint-row"><button onClick={() => setQuery(splitSearch(query).query)}>{hint} → {hintLabel || 'Prioritize'} <span>×</span></button></div>}
         <div className="palette-results">
-          {overlay === 'newTab' && <button className="palette-row" onClick={() => { setOverlay(''); doRun('newPage') }}><Icon name="plus" /><span className="result-text">New page</span><kbd>↵</kbd></button>}
-          {!results.length && <div className="result-label">No results. Try fewer or different words.</div>}
+          {overlay === 'newTab' && isGoogleDocLink(query) ? <button className="palette-row selected google-import" disabled={!!importing} onClick={() => importGoogleDoc(query.trim()).catch(() => {})}>
+            <span className="icon" aria-hidden="true"><GoogleDocsLogo /></span>
+            <span className="result-text">{importing ? 'Importing from Google Docs…' : 'Import from Google Docs'}<small>Tabs and linked docs become subpages</small></span>{!importing && <kbd>↵</kbd>}</button>
+          : overlay === 'newTab' && <button className="palette-row" onClick={() => { setOverlay(''); doRun('newPage') }}><Icon name="plus" /><span className="result-text">New page</span><kbd>↵</kbd></button>}
+          {!results.length && !(overlay === 'newTab' && isGoogleDocLink(query)) && <div className="result-label">No results. Try fewer or different words.</div>}
           {results.map((result, i) => <React.Fragment key={i}>
             {(i === 0 || results[i - 1].kind !== result.kind) && <div className="result-label">{!query && result.kind === 'page' ? 'Recent pages' : groups[result.kind] ?? 'Passages'}</div>}
             <button className={'palette-row' + (chosen === i ? ' selected' : '')} onMouseEnter={() => choose(i)} onClick={event => resultAction(result, event.metaKey)}>

@@ -11,4 +11,5 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>GoogleClientID</key><string>697084579290-o4m99s3kakkduqa00e8148m496r5sqol.apps.googleusercontent.com</string>
 </dict></plist>

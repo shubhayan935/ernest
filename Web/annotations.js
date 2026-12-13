@@ -66,7 +66,7 @@ export function canAnchorComment(editor, range) {
   let canAnchor = false
   doc.nodesBetween(from, to, (node, _pos, parent) => {
     if (canAnchor) return false
-    if (node.isInline && parent.type.allowsMarkType(mark)) {
+    if (node.isText && parent.type.allowsMarkType(mark)) {
       canAnchor = !!mark.isInSet(node.marks) || !node.marks.some(other => other.type.excludes(mark))
     }
     return !canAnchor

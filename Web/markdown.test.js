@@ -58,6 +58,20 @@ test('comment draft anchoring follows the draft range instead of the editor care
   editor.destroy()
 })
 
+test('comments require text in the selection, not just an inline equation', () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [...markdownExtensions, ...annotationExtensions],
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'inlineMath', attrs: { latex: 'x' } },
+      { type: 'text', text: ' words' },
+    ] }] },
+  })
+  assert.equal(canAnchorComment(editor, { from: 1, to: 2 }), false)
+  assert.equal(canAnchorComment(editor, { from: 1, to: 8 }), true)
+  editor.destroy()
+})
+
 test('only the comment containing the text caret gets shadow decorations', () => {
   const editor = new Editor({
     element: null,

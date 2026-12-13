@@ -396,14 +396,10 @@ public enum DocBlocks {
 
     /// Reads a Google Docs tab (its `documentTab`) into blocks with their index ranges.
     public static func elements(_ tab: [String: Any], link: (String) -> String? = normalizeLink) -> [DocElement] {
-        elements(tab, link: link, groupCode: true)
-    }
-
-    private static func elements(_ tab: [String: Any], link: (String) -> String?, groupCode: Bool) -> [DocElement] {
         let lists = tab["lists"] as? [String: Any] ?? [:]
         let objects = tab["inlineObjects"] as? [String: Any] ?? [:]
         let content = (tab["body"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-        let codeGroups = groupCode ? GoogleDocs.codeGroups(content) : [:]
+        let codeGroups = GoogleDocs.codeGroups(content)
         var codeEnd = -1
         return content.enumerated().compactMap { index, element -> DocElement? in
             guard index > codeEnd else { return nil }
@@ -439,8 +435,7 @@ public enum DocBlocks {
     }
 
     public static func matchesSyncedSignature(_ signature: String, in tab: [String: Any]) -> Bool {
-        if Self.signature(blocks(tab)) == signature { return true }
-        return Self.signature(elements(tab, link: normalizeLink, groupCode: false).compactMap(\.block)) == signature
+        Self.signature(blocks(tab)) == signature
     }
 
     private static func block(_ paragraph: [String: Any], lists: [String: Any], objects: [String: Any],

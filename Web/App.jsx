@@ -19,6 +19,7 @@ import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './Up
 import { GoogleDocsLogo } from './GoogleDocs'
 import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
+import 'katex/dist/katex.min.css'
 import './style.css'
 
 function Button({ icon, label, onClick, children, ...props }) {
@@ -732,6 +733,7 @@ function App() {
       case 'block8': chain().toggleCodeBlock().run(); break
       case 'block9': chain().toggleWrap('callout').run(); break
       case 'divider': chain().setHorizontalRule().run(); break
+      case 'mathBlock': chain().insertContent({ type: 'mathBlock' }).run(); break
       case 'canvas': chain().insertContent({ type: 'canvas', attrs: { id: crypto.randomUUID() } }).run(); break
       case 'image': imageInput.current?.click(); break
       case 'date': case 'time': chain().insertContent(action === 'date' ? new Date().toLocaleDateString(undefined, { dateStyle: 'long' }) : new Date().toLocaleTimeString(undefined, { timeStyle: 'short' })).run(); break

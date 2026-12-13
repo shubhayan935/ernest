@@ -2,6 +2,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import { HighlightedCodeBlock } from './codeBlock.js'
+import { InlineMath, MathBlock } from './math.js'
 
 const MarkdownTable = Table.extend({
   renderMarkdown(node, h) {
@@ -21,6 +22,7 @@ const MarkdownTable = Table.extend({
 export const markdownExtensions = [
   StarterKit.configure({ codeBlock: false, undoRedo: false, link: { openOnClick: false, protocols: ['ernest'] } }),
   HighlightedCodeBlock,
+  MathBlock, InlineMath,
   Markdown.configure({ markedOptions: { gfm: true } }),
   MarkdownTable.configure({ renderWrapper: true }), TableRow,
   TableCell.extend({ content: 'paragraph' }), TableHeader.extend({ content: 'paragraph' }),

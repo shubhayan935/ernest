@@ -14,6 +14,7 @@ private final class ErnestWebView: WKWebView {
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
     private let googleDocs = GoogleDocsClient()
+    private lazy var googleSync = GoogleDocsSync(client: googleDocs, library: { [unowned self] in self.library })
     private var index: SearchIndex!
     private var window: NSWindow?
     private var quitAttempt: UUID?
@@ -50,6 +51,20 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         installMenus()
         showWindow()
+        googleSync.changed = { [weak self] status in
+            guard let web = self?.window?.contentView as? WKWebView else { return }
+            self?.send("googleSync", status, to: web)
+        }
+        googleSync.conflict = { [weak self] page in
+            guard let web = self?.window?.contentView as? WKWebView else { return }
+            self?.send("googleConflict", page, to: web)
+        }
+        googleSync.pulled = { [weak self] page in
+            guard let self, let web = window?.contentView as? WKWebView else { return }
+            indexedAt[page] = nil
+            send("remoteChange", page, to: web)
+        }
+        googleSync.resume()
         updater.changed = { [weak self] status in
             guard let self, let web = window?.contentView as? WKWebView else { return }
             send("updateStatus", status, to: web)
@@ -77,6 +92,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         guard let web = window?.contentView as? WKWebView else { return .terminateNow }
         if quitAttempt != nil { return .terminateLater }
         flushForQuit(web) { saved in
+            if saved {
+                Task { @MainActor in
+                    await self.googleSync.flush(within: 4)
+                    sender.reply(toApplicationShouldTerminate: true)
+                }
+                return
+            }
             if !saved {
                 self.showWindow()
                 let alert = NSAlert()
@@ -199,15 +221,35 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             }
             return
         }
-        if action == "importGoogleDoc" {
+        if ["importGoogleDoc", "googleUpload", "googleFlush", "googleResolve"].contains(action) {
             Task { @MainActor in
-                do { respond(web, sequence, result: try await importGoogleDoc(params)) }
+                do { respond(web, sequence, result: try await google(action, params)) }
                 catch { respond(web, sequence, error: error.localizedDescription) }
             }
             return
         }
         do { respond(web, sequence, result: try handle(action, params, web: web)) }
         catch { respond(web, sequence, error: error.localizedDescription) }
+    }
+
+    private func google(_ action: String, _ params: [String: Any]) async throws -> Any {
+        let page = params["id"] as? String ?? ""
+        switch action {
+        case "googleUpload":
+            let url = try await googleSync.upload(page)
+            if params["open"] as? Bool ?? true, let link = URL(string: url) { NSWorkspace.shared.open(link) }
+            return url
+        case "googleFlush":
+            await googleSync.flush(interactive: params["interactive"] as? Bool ?? false)
+            return googleSync.status()
+        case "googleResolve":
+            try await googleSync.resolve(page, keep: params["keep"] as? String ?? "")
+            return googleSync.status()
+        default:
+            let id = try await importGoogleDoc(params)
+            googleSync.notify()
+            return id
+        }
     }
 
     private func importGoogleDoc(_ params: [String: Any]) async throws -> String {
@@ -280,18 +322,21 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                         "date": ISO8601DateFormatter().string(from: page.created)]
             }
         case "bootstrap":
-            return ["pages": encoded(library.pages()), "version": version, "sync": "offline",
+            return ["pages": encoded(library.pages()), "version": version, "sync": "offline", "google": googleSync.status(),
                     "updateHistory": updater.history,
                     "changelog": Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
                         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""]
         case "pages": return encoded(library.pages())
-        case "openPage": return try library.read(page)
+        case "openPage":
+            Task { await googleSync.flush() }
+            return try library.read(page)
         case "save":
             guard let revision = params["expectedRevision"] as? String else { throw LibraryError.conflict }
             let result = try library.save(page, markdown: text, previous: nil, sidecars: params,
                                           expectedRevision: revision)
             indexedAt[page] = nil
             if page == todoPage { rebuildStatus() }
+            googleSync.edited(page)
             return result
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
@@ -307,11 +352,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                 }
             }
             index.rebuild(library)
+            googleSync.moved(page, to: target)
             return target
         case "trash":
             try library.remove(page)
             if todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true { todoPage = nil; rebuildStatus() }
             index.rebuild(library)
+            googleSync.notify()
             return NSNull()
         case "todo":
             let enabled = params["enabled"] as? Bool ?? false
@@ -511,7 +558,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         add([("New Page", "n", "newPage", cmd), ("New Sub-page", "n", "newChild", shift),
              ("New Tab", "t", "newTab", cmd),
              ("Close Tab", "w", "closeTab", cmd), ("Reopen Closed Tab", "t", "reopenTab", shift),
-             ("Close Window", "w", "closeWindow", shift), ("Import Markdown…", "", "import", cmd),
+             ("Close Window", "w", "closeWindow", shift), ("Save", "s", "save", cmd), ("Import Markdown…", "", "import", cmd),
              ("Export…", "e", "export", shift), ("Print…", "p", "print", cmd)],
             to: section("File"))
         let edit = section("Edit")

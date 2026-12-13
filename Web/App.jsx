@@ -25,6 +25,13 @@ function Button({ icon, label, onClick, children, ...props }) {
   return <button className="icon-button" type="button" data-tooltip={label} aria-label={label} onClick={onClick} {...props}>{icon ? <Icon name={icon} /> : children}</button>
 }
 
+const googleStates = { syncing: 'Syncing to Google Docs', synced: 'Synced to Google Docs', paused: 'Sync paused', offline: 'Offline, will sync later', signedOut: 'Sign in to Google to sync' }
+function GoogleSync({ status, onClick }) {
+  const label = status.message && status.state !== 'synced' && status.state !== 'syncing' ? status.message : googleStates[status.state]
+  return <button className="sync google-sync" type="button" data-state={status.state} aria-label={label} data-tooltip={label} onClick={onClick}>
+    <GoogleDocsLogo size={16} /><span aria-hidden="true">{({ synced: '✓', offline: '×', signedOut: '×', paused: '!' })[status.state] ?? ''}</span></button>
+}
+
 function byRecent(a, b) { return b.edited.localeCompare(a.edited) }
 const groups = { page: 'Pages', comment: 'Comments', heading: 'Headings', todo: 'Tasks', canvas: 'Canvas', passage: 'Passages', code: 'Code', command: 'Commands' }
 const pageDragType = 'text/x-ernest-page'
@@ -78,6 +85,9 @@ function App() {
   const [findHits, setFindHits] = useState(0)
   const [replacement, setReplacement] = useState('')
   const [notice, setNotice] = useState('')
+  const [google, setGoogle] = useState({})
+  const [conflictPage, setConflictPage] = useState('')
+  const [uploading, setUploading] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
   const [menu, setMenu] = useState(null)
   const [docLink, setDocLink] = useState(null)
@@ -247,6 +257,25 @@ function App() {
       }
       setNotice('Imported “' + names(id).at(-1) + '”')
     } catch {} finally { setImporting(''); setDocLink(null) }
+  }
+  async function uploadToGoogle(id) {
+    if (!id || uploading) return
+    if (google[id]) { await send('openURL', { text: google[id].url }); return }
+    setUploading(id); setError('')
+    try {
+      if (id === state.current.id) while (state.current.saving || state.current.pendingSave) await persist()
+      await send('googleUpload', { id })
+      setNotice('Uploaded “' + names(id).at(-1) + '” to Google Docs')
+    } catch {} finally { setUploading('') }
+  }
+  async function resolveConflict(keep) {
+    const id = conflictPage
+    setOverlay(''); setConflictPage('')
+    try {
+      if (id === state.current.id) while (state.current.saving || state.current.pendingSave) await persist()
+      setGoogle(await send('googleResolve', { id, keep }))
+      setNotice(keep === 'google' ? 'Loaded the Google Docs version' : 'Google Doc updated from Ernest')
+    } catch {}
   }
   function send(action, params) {
     return native(action, params).catch(err => { setError(err.message); throw err })
@@ -652,6 +681,8 @@ function App() {
       case 'newTab': setQuery(''); setOverlay('newTab'); break
       case 'closeWindow': await persist(); await send(action); break
       case 'closeTab': await closeTab(); break
+      case 'save': await persist(); setGoogle(await send('googleFlush', { interactive: true })); break
+      case 'googleUpload': await uploadToGoogle(session.id); break
       case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
       case 'nextTab': case 'previousTab': await open(tabCycleTarget(tabs, active, action === 'nextTab' ? 1 : -1), { newTab: true }); break
       case 'back': case 'forward': {
@@ -802,7 +833,7 @@ function App() {
   useEffect(() => {
     if (!editor) return
     send('bootstrap').then(async data => {
-      setVersion(data.version); setPages(data.pages)
+      setVersion(data.version); setPages(data.pages); setGoogle(data.google ?? {})
       setUpdateHistory(data.updateHistory ?? [])
       refreshFeedback().catch(() => {})
       const available = data.pages.filter(page => !page.id.startsWith('feedback/'))
@@ -819,6 +850,10 @@ function App() {
     }
     const reload = e => callbacks.current.reloadFromDisk(e.detail).catch(() => {})
     const flush = e => { e.detail.flush = callbacks.current.flushForQuit() }
+    const googleStatus = e => setGoogle(e.detail ?? {})
+    const googleConflict = e => { setConflictPage(e.detail); setOverlay('googleConflict') }
+    window.addEventListener('ernest-google', googleStatus)
+    window.addEventListener('ernest-google-conflict', googleConflict)
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
     window.addEventListener('ernest-open-page', openPage)
@@ -830,6 +865,8 @@ function App() {
       window.removeEventListener('ernest-open-page', openPage)
       window.removeEventListener('ernest-reload', reload)
       window.removeEventListener('ernest-flush', flush)
+      window.removeEventListener('ernest-google', googleStatus)
+      window.removeEventListener('ernest-google-conflict', googleConflict)
       editor.off('canvasUpdate', canvas)
     }
   }, [editor])
@@ -1023,6 +1060,7 @@ function App() {
         row('Open page', () => open(pageID)),
         ...(!tabs.includes(pageID) ? [row('Open in new tab', () => open(pageID, { newTab: true }))] : []),
         row('New sub-page', () => create(pageID)),
+        row(google[pageID] ? 'Open in Google Docs' : 'Upload to Google Docs', () => uploadToGoogle(pageID)),
         row('Delete page', () => trashPage(pageID)),
       ]
     } else if (input && !input.disabled && !input.readOnly) {
@@ -1122,7 +1160,12 @@ function App() {
           {comments.length > 0 && <Button icon="comment" label="Comments" aria-pressed={showComments} onClick={() => doRun('comments')} />}
           {update.state === 'available' && (delayed || typing) && <Button className="icon-button update-badge" label="Update ready"
             onClick={() => { setInstalledNotice(null); dismissUpdate(undefined); setTyping(false) }}><UpdateLogo size={15} /><span /></Button>}
-          <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>
+          {google[active] ? <GoogleSync status={google[active]} onClick={() => {
+            const status = google[active]
+            if (status.state === 'paused' && status.message.startsWith('Changed')) { setConflictPage(active); setOverlay('googleConflict') }
+            else if (['offline', 'signedOut'].includes(status.state)) send('googleFlush', { interactive: true }).then(setGoogle).catch(() => {})
+            else send('openURL', { text: status.url }).catch(() => {})
+          }} /> : <span className="sync" aria-label="Offline" data-tooltip="Offline"><Icon name="cloud" size={19} /><span>×</span></span>}
         </div>
       </>}
     </header>
@@ -1266,7 +1309,8 @@ function App() {
           {results.map((result, i) => <React.Fragment key={i}>
             {(i === 0 || results[i - 1].kind !== result.kind) && <div className="result-label">{!query && result.kind === 'page' ? 'Recent pages' : groups[result.kind] ?? 'Passages'}</div>}
             <button className={'palette-row' + (chosen === i ? ' selected' : '')} onMouseEnter={() => choose(i)} onClick={event => resultAction(result, event.metaKey)}>
-              <Icon name={result.icon ?? (result.kind === 'comment' ? 'comment' : result.kind === 'canvas' ? 'canvas' : 'page')} />
+              {result.icon === 'googleDocs' ? <span className="icon" aria-hidden="true"><GoogleDocsLogo /></span>
+                : <Icon name={result.icon ?? (result.kind === 'comment' ? 'comment' : result.kind === 'canvas' ? 'canvas' : 'page')} />}
               <span className="result-text">{result.title}{result.passage && <small><Matched text={result.passage} query={splitSearch(query).query} /></small>}</span>
               {result.keys && <kbd>{result.keys}</kbd>}
               {chosen === i && !result.keys && <kbd>↵</kbd>}
@@ -1287,9 +1331,12 @@ function App() {
     </div>}
     {overlay && !['search', 'newTab', 'feedback', 'find', 'replace', 'comment'].includes(overlay) && <div className="veil" onMouseDown={e => { if (e.target === e.currentTarget) setOverlay('') }}>
       <section className="panel modal" role="dialog" aria-label={overlay}>
-        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history' })[overlay]}
+        <div className="panel-title">{({ link: 'Add hyperlink', export: 'Export page', textColor: 'Text color', highlightColors: 'Highlight', settings: 'Settings', shortcuts: 'Keyboard shortcuts', history: 'Page history', googleConflict: 'Google Doc changed' })[overlay]}
           <Button icon="close" label="Close" onClick={() => setOverlay('')} /></div>
         {overlay === 'link' && <><input autoFocus aria-label="Hyperlink address" placeholder="Paste a URL…" value={note} onChange={e => setNote(e.target.value)} onKeyDown={e => noteKey(e, commitLink)} /><div className="panel-foot"><button className="filled" onClick={commitLink}>Apply</button></div></>}
+        {overlay === 'googleConflict' && <><p className="conflict-text">“{names(conflictPage).at(-1)}” was edited in Google Docs since Ernest last synced it. Sync is paused so neither version is lost.</p>
+          <div className="panel-foot"><button onClick={() => resolveConflict('google').catch(() => {})}>Keep Google’s version</button>
+            <button className="filled" onClick={() => resolveConflict('ernest').catch(() => {})}>Overwrite with Ernest’s</button></div></>}
         {overlay === 'export' && <div className="modal-options">{[['md', 'Markdown'], ['pdf', 'PDF'], ['txt', 'Plain text']].map(([format, label]) => <button key={format} onClick={() => exportAs(format).catch(() => {})}>{label}</button>)}</div>}
         {overlay === 'settings' && <div className="modal-options"><div className="setting-row">Appearance <Dropdown label="Appearance" options={appearances} value={theme} change={setTheme} /></div>
           <div className="setting-row">Page width <Dropdown label="Page width" options={pageWidths} value={width} change={setWidth} /></div>

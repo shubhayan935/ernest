@@ -53,6 +53,14 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .sync{height:27px;width:26px;flex:none;display:grid;place-content:center;position:relative;color:var(--text2)}
 .topbar-status .icon-button[aria-pressed=true]{background:var(--hover);color:var(--text)}
 .sync>span:last-child{position:absolute;right:1px;bottom:4px;font:700 11px var(--ui);background:var(--bg);border-radius:5px;line-height:10px;padding:0 1px}
+.google-sync{border:0;background:none;padding:0;border-radius:7px;cursor:default}
+.google-sync:hover{background:var(--hover)}
+.google-sync>span:last-child{right:2px;bottom:3px;color:var(--text2)}
+.google-sync>span:last-child:empty{display:none}
+.google-sync[data-state=syncing] .google-docs-logo{animation:update-fade 1.2s ease-in-out infinite}
+.google-sync[data-state=paused] .google-docs-logo,.google-sync[data-state=offline] .google-docs-logo,.google-sync[data-state=signedOut] .google-docs-logo{opacity:.55}
+.conflict-text{margin:2px 0 6px;color:var(--text2);line-height:1.45;max-width:360px}
+@media (prefers-reduced-motion:reduce){.google-sync[data-state=syncing] .google-docs-logo{animation:none}}
 .workspace{display:flex;position:relative;min-height:0;flex:1}
 .page-workspace{display:flex;flex-direction:column;flex:1;min-width:0;container-type:inline-size}
 .left-target{position:fixed;z-index:5;left:0;top:var(--topbar-height);bottom:0;width:6px}
@@ -327,7 +335,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 @media(prefers-reduced-motion:reduce){.app{--sidebar-motion:0ms}.tab,.tab .icon-button,.todo-section,.todo-section .side-action,.feedback-slot{transition:none}.context-menu{animation:none}.icon-button:active,.filled:active{transform:none}}
 @media print{.topbar,.sidebar-shell,.word-count,.feedback-flag,.comments-slot,.breadcrumbs,.update-anchor,.update-connect,.update-restart,.corner-panels,.code-block-toolbar{display:none}.app,.scroll{height:auto;overflow:visible}.page-area{padding:0;display:block!important;max-width:none}}
 .google-docs-logo{display:block;flex:none}
-.palette-row.google-import .icon{display:grid;place-items:center}
+.palette-row .icon{display:grid;place-items:center;width:18px;flex:none}
 .palette-row.google-import:disabled{opacity:1}
 .doc-link-button{position:fixed;z-index:11;translate:0 -50%;display:inline-flex;align-items:center;gap:5px;height:22px;min-width:22px;justify-content:center;padding:0 5px;border-radius:5px;background:var(--bg);box-shadow:var(--shadow);font:12px var(--ui);color:var(--text2);animation:doc-link-in 120ms ease-out}
 .doc-link-button:disabled .google-docs-logo{animation:update-fade 1.2s infinite}

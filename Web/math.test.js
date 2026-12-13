@@ -68,6 +68,16 @@ test('escaped dollars stay literal through repeated page saves and reopens', () 
   editor.destroy()
 })
 
+test('inline source can contain dollars and backticks without changing on reopen', () => {
+  const latex = 'x$y + `z` + &#36;'
+  const editor = makeEditor([{ type: 'paragraph', content: [{ type: 'inlineMath', attrs: { latex } }] }])
+  const saved = snapshot(editor, [], {})
+  loadAnnotatedMarkdown(editor, saved)
+  assert.equal(editor.getJSON().content[0].content[0].attrs?.latex, latex)
+  assert.equal(editor.getMarkdown(), saved.text)
+  editor.destroy()
+})
+
 test('inline math in tables escapes pipes without dropping LaTeX backslashes or neighboring cells', () => {
   const editor = makeEditor()
   const latex = String.raw`|x| + \|y\| + \\|z|`

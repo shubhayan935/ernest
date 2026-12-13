@@ -1,4 +1,4 @@
-import { Selection, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { blockCommands, blocks } from './commands.js'
 
 export const blockStyles = blocks
@@ -7,7 +7,10 @@ export const blockStyles = blocks
 
 const wrapperStyle = { bulletList: 'block5', orderedList: 'block6', taskList: 'block4', blockquote: 'block7', callout: 'block9' }
 
+export const isMathBlockSelection = selection => selection instanceof NodeSelection && selection.node.type.name === 'mathBlock'
+
 export function selectedBlockStyle({ doc, selection }) {
+  if (isMathBlockSelection(selection)) return 'mathBlock'
   const styles = new Set()
   doc.nodesBetween(selection.from, selection.to, (node, pos) => {
     if (!node.isTextblock) return
@@ -48,15 +51,30 @@ function convertToMath({ tr }) {
   }
   const start = ranges.at(-1).pos
   if (tr.doc.childCount === ranges.length) tr.insert(tr.doc.content.size, paragraph.create())
-  tr.setSelection(Selection.near(tr.doc.resolve(start)))
+  tr.setSelection(NodeSelection.create(tr.doc, start))
   return true
+}
+
+function convertFromMath(tr) {
+  const { from, to, node } = tr.selection
+  const schema = node.type.schema
+  const { paragraph, hardBreak } = schema.nodes
+  const content = node.attrs.latex.split('\n').flatMap((line, index) => [
+    ...(index ? [hardBreak.create()] : []),
+    ...(line ? [schema.text(line)] : []),
+  ])
+  const block = paragraph.create(null, content)
+  tr.replaceWith(from, to, block)
+  tr.setSelection(TextSelection.create(tr.doc, from + 1, from + block.nodeSize - 1))
 }
 
 export function convertBlockStyle(editor, id, { focus = true } = {}) {
   const { selection } = editor.state
-  if (!(selection instanceof TextSelection) || selection.empty ||
+  const fromMath = isMathBlockSelection(selection)
+  if ((!fromMath && (!(selection instanceof TextSelection) || selection.empty)) ||
       !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
   return editor.commands.command(({ chain, tr }) => {
+    if (fromMath) convertFromMath(tr)
     const conversion = chain().clearNodes()
     if (id === 'mathBlock') conversion.command(convertToMath)
     else if (id !== 'block0') blockCommands[id](conversion)
@@ -73,13 +91,20 @@ export function observeSelectionToolbar(editorView, toolbar, layout) {
   const viewport = toolbar.ownerDocument.defaultView
   const position = () => {
     const { doc, selection } = editorView.state
-    if (editorView.isDestroyed || !(selection instanceof TextSelection) || selection.empty ||
+    const math = isMathBlockSelection(selection)
+    if (editorView.isDestroyed || (!math && (!(selection instanceof TextSelection) || selection.empty)) ||
         selection.from < 0 || selection.to > doc.content.size) {
       toolbar.style.visibility = 'hidden'
       return
     }
     const { from, to } = selection
-    const a = editorView.coordsAtPos(from), b = editorView.coordsAtPos(to)
+    const bounds = math ? editorView.nodeDOM(from)?.getBoundingClientRect() : null
+    const scrollBounds = bounds && layout[0]?.getBoundingClientRect()
+    if (scrollBounds && (bounds.bottom <= scrollBounds.top || bounds.top >= scrollBounds.bottom)) {
+      toolbar.style.visibility = 'hidden'
+      return
+    }
+    const a = bounds ?? editorView.coordsAtPos(from), b = bounds ?? editorView.coordsAtPos(to)
     const inset = Math.min(viewport.innerWidth / 2, Math.max(145, (toolbar.offsetWidth || 0) / 2 + 8))
     toolbar.style.left = Math.max(inset, Math.min(viewport.innerWidth - inset, (a.left + b.right) / 2)) + 'px'
     toolbar.style.top = Math.max(46, Math.min(a.top, b.top) - 39) + 'px'
@@ -89,9 +114,12 @@ export function observeSelectionToolbar(editorView, toolbar, layout) {
   const observer = new viewport.ResizeObserver(position)
   layout.forEach(element => observer.observe(element))
   observer.observe(toolbar)
+  const followMath = () => { if (isMathBlockSelection(editorView.state.selection)) position() }
+  layout[0]?.addEventListener?.('scroll', followMath)
   viewport.addEventListener('resize', position)
   return () => {
     observer.disconnect()
+    layout[0]?.removeEventListener?.('scroll', followMath)
     viewport.removeEventListener('resize', position)
   }
 }

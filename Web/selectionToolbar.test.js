@@ -5,7 +5,7 @@ import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { loadAnnotatedMarkdown } from './annotations.js'
 import { markdownExtensions } from './markdown.js'
-import { convertBlockStyle, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar.js'
+import { convertBlockStyle, isMathBlockSelection, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar.js'
 
 function createEditor(text) {
   return new Editor({
@@ -120,5 +120,43 @@ test('math conversion uses the full block as LaTeX instead of replacing only the
   assert.equal(editor.state.doc.firstChild.type.name, 'mathBlock')
   assert.equal(editor.state.doc.firstChild.attrs.latex, 'x^2 + y^2')
   assert.equal(editor.state.doc.lastChild.type.name, 'paragraph')
+  assert.equal(isMathBlockSelection(editor.state.selection), true)
+  assert.equal(selectedBlockStyle(editor.state), 'mathBlock')
+  editor.destroy()
+})
+
+test('a selected math block anchors the picker and converts edited LaTeX back to text or code', () => {
+  const editor = createEditor('unused')
+  const latex = '\\frac{a}{b}\n\nx^2'
+  loadAnnotatedMarkdown(editor, { text: 'Before\n\n$$\nold\n$$\n\nAfter' })
+  const from = editor.state.doc.firstChild.nodeSize
+  editor.commands.setNodeSelection(from)
+  editor.view.dispatch(editor.state.tr.setNodeAttribute(from, 'latex', latex))
+  assert.equal(selectedBlockStyle(editor.state), 'mathBlock')
+  const viewport = Object.assign(new EventTarget(), {
+    innerWidth: 800,
+    ResizeObserver: class { observe() {} disconnect() {} },
+  })
+  const toolbar = { ownerDocument: { defaultView: viewport }, style: {} }
+  const editorView = {
+    get state() { return editor.state },
+    nodeDOM(pos) {
+      assert.equal(pos, from)
+      return { getBoundingClientRect: () => ({ left: 200, right: 600, top: 180, bottom: 240 }) }
+    },
+  }
+  const stop = observeSelectionToolbar(editorView, toolbar, [])
+  assert.deepEqual(toolbar.style, { left: '400px', top: '141px', visibility: '' })
+  stop()
+
+  assert.equal(convertBlockStyle(editor, 'block0', { focus: false }), true)
+  assert.equal(selectedBlockStyle(editor.state), 'block0')
+  assert.equal(editor.state.doc.child(1).textBetween(0, editor.state.doc.child(1).content.size, '', '\n'), latex)
+  assert.equal(convertBlockStyle(editor, 'mathBlock', { focus: false }), true)
+  assert.equal(convertBlockStyle(editor, 'block8', { focus: false }), true)
+  assert.equal(selectedBlockStyle(editor.state), 'block8')
+  assert.equal(editor.state.doc.child(1).textContent, latex)
+  assert.equal(editor.state.doc.firstChild.textContent, 'Before')
+  assert.equal(editor.state.doc.lastChild.textContent, 'After')
   editor.destroy()
 })

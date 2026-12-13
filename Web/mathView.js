@@ -50,6 +50,8 @@ export function mathView({ node, editor, getPos }) {
 
   formula.addEventListener('click', () => {
     if (!editor.isEditable) return
+    const pos = getPos()
+    if (displayMode && typeof pos === 'number') editor.commands.setNodeSelection(pos)
     source.value = node.attrs.latex
     source.hidden = false
     fitSource()

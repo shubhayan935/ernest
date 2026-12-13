@@ -31,15 +31,19 @@ test('both math source editors fit wrapped content when opened, edited, or resiz
   })
 
   for (const isBlock of [true, false]) {
+    const selections = []
+    let pos = 8
     const view = mathView({
       node: { isBlock, attrs: { latex: '' } },
-      editor: { isEditable: true },
-      getPos: () => undefined,
+      editor: { isEditable: true, commands: { setNodeSelection: pos => selections.push(pos) } },
+      getPos: () => pos,
     })
     const [formula, source] = view.dom.children
     assert.equal(source.tag, 'textarea')
     source.contentHeight = 22
     formula.click()
+    assert.deepEqual(selections, isBlock ? [8] : [])
+    pos = undefined
     assert.equal(source.style.height, '22px')
     assert.equal(observed, source)
     source.value = 'x'.repeat(180)

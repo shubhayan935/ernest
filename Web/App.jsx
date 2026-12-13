@@ -14,7 +14,7 @@ import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
-import { blockStyles, convertBlockStyle, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar'
+import { blockStyles, convertBlockStyle, isMathBlockSelection, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
 import { GoogleDocsLogo } from './GoogleDocs'
 import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
@@ -210,6 +210,7 @@ function App() {
   }, [editor])
 
   const toolbarSelection = !overlay && !slash && !menu && selection
+  const mathToolbar = isMathBlockSelection(toolbarSelection)
   useLayoutEffect(() => {
     if (!editor || !toolbarSelection) return
     return observeSelectionToolbar(editor.view, selectionToolbar.current, [
@@ -294,7 +295,7 @@ function App() {
     }
     const currentSelection = editor.state.selection
     const { from, to, empty, $from } = currentSelection
-    setSelection(!empty && currentSelection instanceof TextSelection ? currentSelection : null)
+    setSelection(isMathBlockSelection(currentSelection) || (!empty && currentSelection instanceof TextSelection) ? currentSelection : null)
     if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
       const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
       const match = /(?:^|\s)\/([^/\n]{0,55})$/.exec(text)
@@ -1193,7 +1194,7 @@ function App() {
       </div>
       <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
       <main ref={scroller} className="scroll" onScroll={() => {
-        if (selection) setSelection(null)
+        if (selection && !isMathBlockSelection(selection)) setSelection(null)
         if (slash) setSlash(null)
         if (docLink && !importing) setDocLink(null)
       }}>
@@ -1276,12 +1277,14 @@ function App() {
     {toolbarSelection && <div className="selection-toolbar" ref={selectionToolbar} onMouseDown={e => e.preventDefault()}>
       <Dropdown label="Block style" options={blockStyles} value={selectedBlockStyle(editor.state)}
         placeholder="Block style" align="start" change={value => convertBlockStyle(editor, value)} />
-      <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
-      <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
-      <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
-      <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
-      <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
-      <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
+      {!mathToolbar && <>
+        <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
+        <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
+        <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
+        <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
+        <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
+        <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
+      </>}
     </div>}
     {slash && !overlay && <div ref={slashMenu} className="slash-menu" role="listbox" aria-label="Slash commands">
       <div className="result-label">{slash.query ? 'Best matches' : 'Blocks'}</div>

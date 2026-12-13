@@ -226,7 +226,7 @@ final class GoogleDocsSync {
                     throw GoogleDocsClientError.noAccess
                 }
                 revision = json["revisionId"] as? String ?? ""
-                if !overwrite, revision != link.revision, DocBlocks.signature(DocBlocks.blocks(body)) != link.synced {
+                if !overwrite, revision != link.revision, !DocBlocks.matchesSyncedSignature(link.synced, in: body) {
                     throw GoogleDocsClientError.conflict
                 }
                 let edit = GoogleDocsEdit(tab: body, tabID: link.tab, to: blocks)

@@ -1,0 +1,24 @@
+{
+  "documentId": "1MonospaceCodeBlocksFixture0123456789",
+  "title": "Monospace Code Blocks",
+  "body": {"content": [
+    {"paragraph": {"elements": [{"textRun": {"content": "ASCII table\n", "textStyle": {"bold": true}}}]}},
+    {"paragraph": {"elements": [
+      {"textRun": {"content": "  | Name  ", "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}}},
+      {"textRun": {"content": "| Score |", "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}, "bold": true}}},
+      {"textRun": {"content": "\n"}}
+    ]}},
+    {"paragraph": {"elements": [{"textRun": {"content": "  | Ada   | 100   |\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}}}]}},
+    {"paragraph": {"elements": [{"textRun": {"content": "  | Linus |  99   |\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}}}}]}},
+    {"paragraph": {"elements": [{"textRun": {"content": "JSON with soft line breaks\n", "textStyle": {"bold": true}}}]}},
+    {"paragraph": {"elements": [{"textRun": {"content": "{\u000b  \"ready\": true,\u000b  \"count\": 2\u000b}\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto Mono"}}}}]}},
+    {"paragraph": {"elements": [
+      {"textRun": {"content": "Run "}},
+      {"textRun": {"content": "npm test", "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto Mono"}}}},
+      {"textRun": {"content": " to check.\n"}}
+    ]}},
+    {"paragraph": {"bullet": {"listId": "items"}, "elements": [{"textRun": {"content": "first()\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto Mono"}}}}]}},
+    {"paragraph": {"bullet": {"listId": "items"}, "elements": [{"textRun": {"content": "second()\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto Mono"}}}}]}},
+    {"paragraph": {"elements": [{"textRun": {"content": "```\u000b[link](https://docs.google.com/document/d/1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234/edit)  \n", "textStyle": {"weightedFontFamily": {"fontFamily": "Consolas"}}}}]}}
+  ]}
+}

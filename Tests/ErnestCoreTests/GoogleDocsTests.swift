@@ -5,6 +5,54 @@ import Testing
 private let planID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
 private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
 
+@Test func monospaceParagraphsImportAsFencedCode() throws {
+    let doc = GoogleDocs.parse(try fixture("1MonospaceCodeBlocksFixture0123456789"))
+    let markdown = doc.tabs[0].markdown
+    let target = "https://docs.google.com/document/d/\(researchID)/edit"
+    #expect(markdown == """
+    **ASCII table**
+
+    ```
+      | Name  | Score |
+      | Ada   | 100   |
+      | Linus |  99   |
+    ```
+
+    **JSON with soft line breaks**
+
+    ```
+    {
+      "ready": true,
+      "count": 2
+    }
+    ```
+
+    Run `npm test` to check.
+
+    - `first()`
+    - `second()`
+
+    ````
+    ```
+    [link](\(target))\u{20}\u{20}
+    ````
+
+    """)
+    #expect(doc.linkedDocumentIDs.isEmpty)
+    #expect(GoogleDocs.resolve(markdown) { _ in "https://example.com" } == markdown)
+    #expect(DocBlocks.signature(DocBlocks.parse(markdown)) == doc.tabs[0].signature)
+}
+
+@Test func unstyledBlankParagraphSeparatesSingleMonospaceParagraphs() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let body = ["content": [
+        ["paragraph": ["elements": [["textRun": ["content": "first\n", "textStyle": mono]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "\n"]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "second\n", "textStyle": mono]]]]],
+    ]]
+    #expect(GoogleDocs.parse(["body": body]).tabs[0].markdown == "`first`\n\n`second`\n")
+}
+
 private func fixture(_ id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/google-docs/\(id).json")

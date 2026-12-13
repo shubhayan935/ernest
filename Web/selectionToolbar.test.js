@@ -160,3 +160,14 @@ test('a selected math block anchors the picker and converts edited LaTeX back to
   assert.equal(editor.state.doc.lastChild.textContent, 'After')
   editor.destroy()
 })
+
+test('converting a paragraph to code keeps inline LaTeX even outside the highlight', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: 'Alpha $x^2$ omega\n\nLeave $y$ alone' })
+  editor.commands.setTextSelection({ from: 1, to: 6 })
+  assert.equal(convertBlockStyle(editor, 'block8', { focus: false }), true)
+  assert.equal(editor.state.doc.firstChild.type.name, 'codeBlock')
+  assert.equal(editor.state.doc.firstChild.textContent, 'Alpha x^2 omega')
+  assert.equal(editor.state.doc.lastChild.child(1).type.name, 'inlineMath')
+  editor.destroy()
+})

@@ -68,6 +68,24 @@ function convertFromMath(tr) {
   tr.setSelection(TextSelection.create(tr.doc, from + 1, from + block.nodeSize - 1))
 }
 
+function preserveInlineLatex(tr) {
+  const { doc, selection: { from, to } } = tr
+  const { schema } = doc.type
+  const formulas = []
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return
+    node.forEach((child, offset) => {
+      if (child.type.name === 'inlineMath') formulas.push({ pos: pos + 1 + offset, node: child })
+    })
+    return false
+  })
+  for (const { pos, node } of formulas.reverse()) {
+    const { latex } = node.attrs
+    if (latex) tr.replaceWith(pos, pos + node.nodeSize, schema.text(latex))
+    else tr.delete(pos, pos + node.nodeSize)
+  }
+}
+
 export function convertBlockStyle(editor, id, { focus = true } = {}) {
   const { selection } = editor.state
   const fromMath = isMathBlockSelection(selection)
@@ -75,6 +93,7 @@ export function convertBlockStyle(editor, id, { focus = true } = {}) {
       !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
   return editor.commands.command(({ chain, tr }) => {
     if (fromMath) convertFromMath(tr)
+    if (id === 'block8') preserveInlineLatex(tr)
     const conversion = chain().clearNodes()
     if (id === 'mathBlock') conversion.command(convertToMath)
     else if (id !== 'block0') blockCommands[id](conversion)

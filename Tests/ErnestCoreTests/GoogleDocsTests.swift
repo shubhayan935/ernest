@@ -53,6 +53,24 @@ private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
     #expect(GoogleDocs.parse(["body": body]).tabs[0].markdown == "`first`\n\n`second`\n")
 }
 
+@Test func monospaceHeadingsAndLinksKeepTheirFormatting() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let target = "https://example.com"
+    var linked = mono
+    linked["link"] = ["url": target]
+    let paragraphs: [[String: Any]] = [
+        ["paragraphStyle": ["namedStyleType": "HEADING_2"], "elements": [
+            ["textRun": ["content": "Setup\n", "textStyle": mono]],
+        ]],
+        ["elements": [["textRun": ["content": "npm install\n", "textStyle": mono]]]],
+        ["elements": [["textRun": ["content": "npm help\n", "textStyle": linked]]]],
+        ["elements": [["textRun": ["content": "npm test\n", "textStyle": mono]]]],
+    ]
+    let tab = GoogleDocs.parse(["body": ["content": paragraphs.map { ["paragraph": $0] }]]).tabs[0]
+    #expect(tab.markdown == "## `Setup`\n\n`npm install`\n\n[`npm help`](\(target))\n\n`npm test`\n")
+    #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
+}
+
 private func fixture(_ id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/google-docs/\(id).json")

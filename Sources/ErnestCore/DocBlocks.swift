@@ -451,15 +451,7 @@ public enum DocBlocks {
         }
         if spans.isEmpty { return image.map(DocBlock.image) }
         if spans.count == 1, spans[0].text == ruleText, !spans[0].sameStyle(DocSpan("", link: "x")) { return .rule }
-        let heading: Int = switch style["namedStyleType"] as? String ?? "" {
-        case "TITLE", "HEADING_1": 1
-        case "HEADING_2": 2
-        case "HEADING_3": 3
-        case "HEADING_4": 4
-        case "HEADING_5": 5
-        case "HEADING_6": 6
-        default: 0
-        }
+        let heading = GoogleDocs.headingLevel(style)
         let indent = ((style["indentStart"] as? [String: Any])?["magnitude"] as? Double) ?? 0
         return .paragraph(heading: heading, quote: heading == 0 && indent > 0, spans: spans)
     }

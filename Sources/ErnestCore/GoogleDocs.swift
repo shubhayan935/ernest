@@ -150,12 +150,15 @@ public enum GoogleDocs {
     }
 
     private static func monospaceText(_ paragraph: [String: Any]) -> String? {
-        guard paragraph["bullet"] == nil, let elements = paragraph["elements"] as? [[String: Any]] else { return nil }
+        let paragraphStyle = paragraph["paragraphStyle"] as? [String: Any] ?? [:]
+        guard paragraph["bullet"] == nil, headingLevel(paragraphStyle) == 0,
+              let elements = paragraph["elements"] as? [[String: Any]] else { return nil }
         var text = "", hasMonospace = false
         for element in elements {
             guard let run = element["textRun"] as? [String: Any], let content = run["content"] as? String else { return nil }
             let style = run["textStyle"] as? [String: Any] ?? [:]
             let line = content.replacingOccurrences(of: "\n", with: "")
+            if !line.isEmpty, style["link"] != nil { return nil }
             if isMonospace(style) {
                 hasMonospace = hasMonospace || !content.isEmpty
             } else if !line.isEmpty {
@@ -164,6 +167,18 @@ public enum GoogleDocs {
             text += line
         }
         return hasMonospace ? text : nil
+    }
+
+    static func headingLevel(_ style: [String: Any]) -> Int {
+        switch style["namedStyleType"] as? String ?? "" {
+        case "TITLE", "HEADING_1": 1
+        case "HEADING_2": 2
+        case "HEADING_3": 3
+        case "HEADING_4": 4
+        case "HEADING_5": 5
+        case "HEADING_6": 6
+        default: 0
+        }
     }
 
     static func isOrdered(_ lists: [String: Any], _ id: String, _ level: Int) -> Bool {
@@ -296,15 +311,8 @@ private struct Converter {
     private func orderedList(_ id: String, _ level: Int) -> Bool { GoogleDocs.isOrdered(lists, id, level) }
 
     private func styled(_ text: String, _ style: [String: Any]) -> String {
-        switch style["namedStyleType"] as? String ?? "" {
-        case "TITLE", "HEADING_1": "# " + text
-        case "HEADING_2": "## " + text
-        case "HEADING_3": "### " + text
-        case "HEADING_4": "#### " + text
-        case "HEADING_5": "##### " + text
-        case "HEADING_6": "###### " + text
-        default: blockSafe(text)
-        }
+        let heading = GoogleDocs.headingLevel(style)
+        return heading == 0 ? blockSafe(text) : String(repeating: "#", count: heading) + " " + text
     }
 
     private func blockSafe(_ text: String) -> String {

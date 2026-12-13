@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
+import katex from 'katex'
 import { loadAnnotatedMarkdown } from './annotations.js'
 import { markdownExtensions } from './markdown.js'
 import { snapshot } from './model.js'
@@ -91,6 +92,15 @@ test('math followed immediately by digits round-trips without treating prices as
   assert.deepEqual(editor.getJSON(), original)
   loadAnnotatedMarkdown(editor, { text: '$5 and $10' })
   assert.equal(editor.state.doc.firstChild.firstChild.text, '$5 and $10')
+  editor.destroy()
+})
+
+test('Markdown export contains valid LaTeX for inline equations beginning with digits', () => {
+  const latex = '2+2'
+  const editor = makeEditor([{ type: 'paragraph', content: [{ type: 'inlineMath', attrs: { latex } }] }])
+  const exported = editor.getMarkdown().slice(1, -1)
+  const mathml = source => katex.renderToString(source, { output: 'mathml' }).split('<annotation')[0]
+  assert.equal(mathml(exported), mathml(latex))
   editor.destroy()
 })
 

@@ -7,15 +7,16 @@ const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$/
 const inlineInput = /(?<![\\$])\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$$/
 const inlineEntities = { '&': '&amp;', '$': '&#36;', '`': '&#96;' }
 const inlineCharacters = { '&amp;': '&', '&#36;': '$', '&#96;': '`' }
+const numericLatex = /^(?:\\relax )*\d/
 
 function encodeInlineLatex(latex) {
-  return latex.replace(/\\.|[&$`]/g, match => inlineEntities[match] ?? match)
-    .replace(/^\d/, digit => '&#' + digit.charCodeAt(0) + ';')
+  const encoded = latex.replace(/\\.|[&$`]/g, match => inlineEntities[match] ?? match)
+  return numericLatex.test(latex) ? '\\relax ' + encoded : encoded
 }
 
 function decodeInlineLatex(latex) {
-  return latex.replace(/\\.|&(?:amp|#36|#96);|^&#(4[89]|5[0-7]);/g, (match, digit) =>
-    digit ? String.fromCharCode(Number(digit)) : inlineCharacters[match] ?? match)
+  const source = numericLatex.test(latex) ? latex.replace(/^\\relax /, '') : latex
+  return source.replace(/\\.|&(?:amp|#36|#96);/g, match => inlineCharacters[match] ?? match)
 }
 
 function blockToken(source) {

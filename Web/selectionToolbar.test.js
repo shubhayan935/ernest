@@ -172,6 +172,20 @@ test('converting a paragraph to code keeps inline LaTeX even outside the highlig
   editor.destroy()
 })
 
+test('a mixed table and paragraph selection keeps inline math in cells that cannot become code', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: '| Math |\n| --- |\n| $x^2$ |\n\nCode $y^2$' })
+  const table = editor.state.doc.firstChild
+  table.descendants((node, pos) => {
+    if (node.type.name === 'inlineMath') editor.commands.setTextSelection({ from: pos + 1, to: editor.state.doc.content.size - 1 })
+  })
+  assert.equal(convertBlockStyle(editor, 'block8', { focus: false }), true)
+  assert.ok(editor.state.doc.firstChild.eq(table))
+  assert.equal(editor.state.doc.lastChild.type.name, 'codeBlock')
+  assert.equal(editor.state.doc.lastChild.textContent, 'Code y^2')
+  editor.destroy()
+})
+
 test('turning a nested bullet into text leaves its siblings under the same parent item', () => {
   const editor = createEditor('unused')
   loadAnnotatedMarkdown(editor, { text: '- parent\n  - first\n  - selected\n  - last\n- next' })

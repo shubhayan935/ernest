@@ -80,8 +80,9 @@ function preserveInlineLatex(tr) {
   const { doc, selection: { from, to } } = tr
   const { schema } = doc.type
   const formulas = []
-  doc.nodesBetween(from, to, (node, pos) => {
+  doc.nodesBetween(from, to, (node, pos, parent, index) => {
     if (!node.isTextblock) return
+    if (!parent.canReplaceWith(index, index + 1, schema.nodes.codeBlock)) return false
     node.forEach((child, offset) => {
       if (child.type.name === 'inlineMath') formulas.push({ pos: pos + 1 + offset, node: child })
     })
@@ -105,9 +106,9 @@ function liftNestedText(tr) {
 }
 
 function convertTextBlocks(chain, tr, id) {
-  if (id === 'block8') preserveInlineLatex(tr)
   const conversion = chain()
   if (id !== 'block0' || !liftNestedText(tr)) conversion.clearNodes()
+  if (id === 'block8') conversion.command(() => { preserveInlineLatex(tr); return true })
   if (id === 'mathBlock') conversion.command(convertToMath)
   else if (id !== 'block0') blockCommands[id](conversion)
   return conversion.run()

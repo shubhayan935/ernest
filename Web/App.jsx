@@ -11,7 +11,7 @@ import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
-import { compactHistory } from './saveHistory'
+import { compactHistory, recordEdit, takeEditTiming } from './saveHistory'
 import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
@@ -319,17 +319,15 @@ function App() {
     if (!editor || session.loading || !session.id) return
     if (!session.dirty && !track) return sendPending(session)
     clearTimeout(session.editTimer)
-    const changedAt = session.dirtySince || Date.now()
-    track ||= Boolean(session.dirtySince)
-    session.dirty = false
-    session.dirtySince = 0
+    if (track) recordEdit(session, Date.now())
+    const timing = takeEditTiming(session)
     const value = snapshot(editor, session.comments, editor.storage.canvas.data)
     const old = session.current
     const changed = !old || JSON.stringify(value) !== JSON.stringify(old)
     if (!changed && !session.pendingSave) return session.saving
-    if (changed && track && old) {
-      if (!session.editAt || changedAt - session.editAt > 650) session.past = [...session.past.slice(-11), old]
-      session.editAt = Date.now()
+    if (changed && timing && old) {
+      if (timing.startsGroup) session.past = [...session.past.slice(-11), old]
+      session.editAt = timing.last
       session.future = []
     }
     if (changed) {
@@ -426,8 +424,7 @@ function App() {
     const session = state.current
     if (session.loading || !session.id) return
     const now = Date.now()
-    session.dirty = true
-    session.dirtySince ||= now
+    recordEdit(session, now)
     clearTimeout(session.editTimer)
     session.editTimer = setTimeout(() => persist()?.catch(() => {}), Math.min(300, Math.max(0, 1500 - (now - session.dirtySince))))
     inspect()

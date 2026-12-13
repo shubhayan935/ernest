@@ -1,5 +1,18 @@
 const encoder = new TextEncoder()
 
+export function recordEdit(session, now) {
+  session.dirty = true
+  session.dirtySince ||= now
+  session.latestEditAt = now
+}
+
+export function takeEditTiming(session) {
+  const { dirtySince: first, latestEditAt: last, editAt: previous } = session
+  session.dirty = false
+  session.dirtySince = 0
+  return first ? { last, startsGroup: !previous || first - previous > 650 } : null
+}
+
 export function compactHistory(undo, redo) {
   let remaining = 256 * 1024
   function trim(history) {

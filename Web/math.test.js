@@ -78,6 +78,22 @@ test('inline source can contain dollars and backticks without changing on reopen
   editor.destroy()
 })
 
+test('math followed immediately by digits round-trips without treating prices as equations', () => {
+  const editor = makeEditor([{ type: 'paragraph', content: [
+    { type: 'inlineMath', attrs: { latex: 'x' } },
+    { type: 'text', text: '5 and ' },
+    { type: 'inlineMath', attrs: { latex: '2+2' } },
+    { type: 'text', text: '10, then $5 and $10' },
+  ] }])
+  const original = editor.getJSON()
+  const saved = snapshot(editor, [], {})
+  loadAnnotatedMarkdown(editor, saved)
+  assert.deepEqual(editor.getJSON(), original)
+  loadAnnotatedMarkdown(editor, { text: '$5 and $10' })
+  assert.equal(editor.state.doc.firstChild.firstChild.text, '$5 and $10')
+  editor.destroy()
+})
+
 test('inline math in tables escapes pipes without dropping LaTeX backslashes or neighboring cells', () => {
   const editor = makeEditor()
   const latex = String.raw`|x| + \|y\| + \\|z|`

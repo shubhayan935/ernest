@@ -3,17 +3,19 @@ import { Selection } from '@tiptap/pm/state'
 import { mathView } from './mathView.js'
 
 const blockFence = /^ {0,3}\$\$[ \t]*\n([\s\S]*?)^ {0,3}\$\$[ \t]*(?=\n|$)/m
-const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$(?!\d)/
+const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$/
 const inlineInput = /(?<![\\$])\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$$/
 const inlineEntities = { '&': '&amp;', '$': '&#36;', '`': '&#96;' }
 const inlineCharacters = { '&amp;': '&', '&#36;': '$', '&#96;': '`' }
 
 function encodeInlineLatex(latex) {
   return latex.replace(/\\.|[&$`]/g, match => inlineEntities[match] ?? match)
+    .replace(/^\d/, digit => '&#' + digit.charCodeAt(0) + ';')
 }
 
 function decodeInlineLatex(latex) {
-  return latex.replace(/\\.|&(?:amp|#36|#96);/g, match => inlineCharacters[match] ?? match)
+  return latex.replace(/\\.|&(?:amp|#36|#96);|^&#(4[89]|5[0-7]);/g, (match, digit) =>
+    digit ? String.fromCharCode(Number(digit)) : inlineCharacters[match] ?? match)
 }
 
 function blockToken(source) {
@@ -28,7 +30,8 @@ function inlineToken(source, tokens) {
   const previous = tokens.at(-1)
   if (previous?.type === 'text' && previous.raw.endsWith('$')) return
   const match = inlineFormula.exec(source)
-  if (match?.index === 0) return { type: 'inlineMath', raw: match[0], latex: decodeInlineLatex(match[1]) }
+  if (match?.index !== 0 || (/^\d/.test(match[1]) && /\d/.test(source[match[0].length] ?? ''))) return
+  return { type: 'inlineMath', raw: match[0], latex: decodeInlineLatex(match[1]) }
 }
 
 function mathNode(name, inline, tokenize, start, delimit) {

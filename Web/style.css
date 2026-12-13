@@ -135,9 +135,9 @@ article{min-width:0}
 .math-block .math-formula{display:block;width:100%;overflow-x:auto;text-align:center}
 .math-block .katex-display{margin:.2em 0}
 .math-block .katex-display>.katex{width:max-content;min-width:100%}
-.math-source,.math-source:focus{background:none;border:0;outline:0;border-radius:0;color:var(--text);padding:.2em 0;font:.83em/1.5 ui-monospace,Menlo,monospace}
-.math-block .math-source{width:100%;resize:none}
-.math-inline .math-source{width:16ch;max-width:100%;margin-inline-start:.4em}
+.math-source,.math-source:focus{background:none;border:0;outline:0;border-radius:0;color:var(--text);padding:.2em 0;font:.83em/1.5 ui-monospace,Menlo,monospace;resize:none;overflow:hidden;overflow-wrap:anywhere}
+.math-block .math-source{width:100%}
+.math-inline .math-source{width:28ch;max-width:calc(100% - .4em);margin-inline-start:.4em;vertical-align:middle}
 .code-block :is(.hljs-comment,.hljs-quote){color:var(--text2);font-style:italic}
 .code-block :is(.hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-type){color:color-mix(in srgb,var(--ink-6) 75%,var(--text))}
 .code-block :is(.hljs-string,.hljs-regexp,.hljs-addition){color:var(--status-green)}

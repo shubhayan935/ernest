@@ -11,8 +11,9 @@ export function mathView({ node, editor, getPos }) {
   formula.type = 'button'
   formula.className = 'math-formula'
   formula.setAttribute('aria-label', displayMode ? 'Edit math block' : 'Edit inline math')
-  const source = document.createElement(displayMode ? 'textarea' : 'input')
+  const source = document.createElement('textarea')
   source.className = 'math-source'
+  source.rows = 1
   source.setAttribute('aria-label', 'LaTeX source')
   source.placeholder = 'LaTeX'
   source.spellcheck = false
@@ -20,6 +21,17 @@ export function mathView({ node, editor, getPos }) {
   source.setAttribute('autocorrect', 'off')
   source.hidden = true
   dom.append(formula, source)
+
+  let sourceWidth
+  function fitSource() {
+    source.style.height = 'auto'
+    source.style.height = source.scrollHeight + 'px'
+  }
+  const sourceResize = new ResizeObserver(([entry]) => {
+    if (source.hidden || entry.contentRect.width === sourceWidth) return
+    sourceWidth = entry.contentRect.width
+    fitSource()
+  })
 
   function render(latex) {
     formula.classList.remove('math-hint')
@@ -40,11 +52,18 @@ export function mathView({ node, editor, getPos }) {
     if (!editor.isEditable) return
     source.value = node.attrs.latex
     source.hidden = false
-    if (displayMode) source.rows = Math.min(8, source.value.split('\n').length)
+    fitSource()
+    sourceWidth = undefined
+    sourceResize.observe(source)
     source.focus()
   })
   source.addEventListener('input', () => {
-    if (displayMode) source.rows = Math.min(8, source.value.split('\n').length)
+    if (!displayMode && source.value.includes('\n')) {
+      const { selectionStart, selectionEnd } = source
+      source.value = source.value.replaceAll('\n', ' ')
+      source.setSelectionRange(selectionStart, selectionEnd)
+    }
+    fitSource()
     const latex = displayMode ? source.value : source.value.trim()
     const pos = getPos()
     if (typeof pos !== 'number' || !editor.isEditable) return
@@ -56,6 +75,7 @@ export function mathView({ node, editor, getPos }) {
   })
   source.addEventListener('blur', () => {
     source.hidden = true
+    sourceResize.disconnect()
     const pos = getPos()
     if (!displayMode && !source.value.trim() && typeof pos === 'number' && editor.isEditable) {
       editor.view.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize))
@@ -80,13 +100,14 @@ export function mathView({ node, editor, getPos }) {
     dom,
     ignoreMutation: () => true,
     stopEvent: event => dom.contains(event.target),
+    destroy: () => sourceResize.disconnect(),
     update(next) {
       if (next.type !== node.type) return false
       if (next.attrs.latex !== node.attrs.latex) {
         render(next.attrs.latex)
         if (!source.hidden && (displayMode ? source.value : source.value.trim()) !== next.attrs.latex) {
           source.value = next.attrs.latex
-          if (displayMode) source.rows = Math.min(8, source.value.split('\n').length)
+          fitSource()
         }
       }
       node = next

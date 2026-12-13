@@ -29,6 +29,12 @@ test('history keeps the most recent distinct states within the shared UTF-8 budg
   assert.deepEqual(compactHistory(entries, []).undo, entries.slice(-12))
 })
 
+test('history only collapses adjacent duplicates within each stack', () => {
+  const a = { text: 'A' }
+  const b = { text: 'B' }
+  assert.deepEqual(compactHistory([a, b, b, a], [a, a]), { undo: [a, b, a], redo: [a] })
+})
+
 test('code examples and malformed data images survive a save beside a valid image', async () => {
   const image = 'data:image/png;base64,AA=='
   const broken = 'data:image/png;base64,A'

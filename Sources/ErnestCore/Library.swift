@@ -206,16 +206,17 @@ public struct Library {
     private func compactHistory(_ value: [String: Any], page: String) throws -> [String: Any] {
         var result = value
         var remaining = 256 * 1024
-        var seen = Set<Data>()
         for key in ["undo", "redo"] {
             guard let snapshots = value[key] as? [[String: Any]] else { continue }
             var kept: [[String: Any]] = []
+            var previous: Data?
             for var snapshot in snapshots.suffix(12).reversed() {
                 guard let text = snapshot["text"] as? String else { continue }
                 snapshot["text"] = try prepareImages(in: text, page: page)
                 let bytes = try JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys])
+                guard bytes != previous else { continue }
                 guard bytes.count <= remaining else { break }
-                guard seen.insert(bytes).inserted else { continue }
+                previous = bytes
                 remaining -= bytes.count
                 kept.append(snapshot)
             }

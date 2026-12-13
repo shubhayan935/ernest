@@ -63,11 +63,14 @@ function convertToMath({ tr }) {
   return true
 }
 
-function convertFromMath(tr) {
+function convertFromMath(tr, id) {
   const { from, to, node } = tr.selection
   const schema = node.type.schema
   const { paragraph, hardBreak } = schema.nodes
-  const content = node.attrs.latex.split('\n').flatMap((line, index) => [
+  const lines = node.attrs.latex.split(/\r\n?|\n/)
+  const heading = ['block1', 'block2', 'block3'].includes(id)
+  const nonblank = id === 'block8' ? lines : lines.map(line => line.trim()).filter(Boolean)
+  const content = (heading ? [nonblank.join(' ')] : nonblank).flatMap((line, index) => [
     ...(index ? [hardBreak.create()] : []),
     ...(line ? [schema.text(line)] : []),
   ])
@@ -137,7 +140,7 @@ export function convertBlockStyle(editor, id, { focus = true } = {}) {
   if ((!fromMath && (!(selection instanceof TextSelection) || selection.empty)) ||
       !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
   return editor.commands.command(({ chain, tr }) => {
-    if (fromMath) convertFromMath(tr)
+    if (fromMath) convertFromMath(tr, id)
     const blocks = fromMath ? [] : selectedTextBlocks(tr)
     const converted = blocks.some(({ style }) => style === id)
       ? convertMixedStyles(chain, tr, id, blocks)

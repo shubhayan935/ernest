@@ -151,14 +151,29 @@ test('a selected math block anchors the picker and converts edited LaTeX back to
 
   assert.equal(convertBlockStyle(editor, 'block0', { focus: false }), true)
   assert.equal(selectedBlockStyle(editor.state), 'block0')
-  assert.equal(editor.state.doc.child(1).textBetween(0, editor.state.doc.child(1).content.size, '', '\n'), latex)
+  assert.equal(editor.state.doc.child(1).textBetween(0, editor.state.doc.child(1).content.size, '', '\n'), '\\frac{a}{b}\nx^2')
   assert.equal(convertBlockStyle(editor, 'mathBlock', { focus: false }), true)
+  editor.view.dispatch(editor.state.tr.setNodeAttribute(from, 'latex', latex))
   assert.equal(convertBlockStyle(editor, 'block8', { focus: false }), true)
   assert.equal(selectedBlockStyle(editor.state), 'block8')
   assert.equal(editor.state.doc.child(1).textContent, latex)
   assert.equal(editor.state.doc.firstChild.textContent, 'Before')
   assert.equal(editor.state.doc.lastChild.textContent, 'After')
   editor.destroy()
+})
+
+test('multiline math conversions retain their content and block style through Markdown save and reload', () => {
+  for (const id of ['block0', 'block1', 'block2', 'block3', 'block4', 'block5', 'block6', 'block7', 'block8']) {
+    const editor = createEditor('unused')
+    loadAnnotatedMarkdown(editor, { text: '$$\n\\frac{a}{b}\n\nx^2\n$$' })
+    editor.commands.setNodeSelection(0)
+    assert.equal(convertBlockStyle(editor, id, { focus: false }), true)
+    const converted = editor.state.doc
+    assert.equal(selectedBlockStyle(editor.state), id)
+    loadAnnotatedMarkdown(editor, { text: editor.getMarkdown() })
+    assert.ok(editor.state.doc.eq(converted), id)
+    editor.destroy()
+  }
 })
 
 test('converting a paragraph to code keeps inline LaTeX even outside the highlight', () => {

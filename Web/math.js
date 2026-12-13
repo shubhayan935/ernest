@@ -3,8 +3,8 @@ import { Selection } from '@tiptap/pm/state'
 import { mathView } from './mathView.js'
 
 const blockFence = /^ {0,3}\$\$[ \t]*\n([\s\S]*?)^ {0,3}\$\$[ \t]*(?=\n|$)/m
-const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$\r\n])+?(?<!\s))\$(?!\d)/
-const inlineInput = /(?<![\\$])\$((?!\s)(?:\\[^\r\n]|[^\\$\r\n])+?(?<!\s))\$$/
+const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$(?!\d)/
+const inlineInput = /(?<![\\$])\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$$/
 
 function blockToken(source) {
   const match = blockFence.exec(source)
@@ -16,7 +16,7 @@ function blockToken(source) {
 function inlineToken(source, tokens) {
   // A delimiter in a literal run of dollars isn't an inline opener.
   const previous = tokens.at(-1)
-  if (previous?.type !== 'inlineMath' && previous?.raw?.endsWith('$')) return
+  if (previous?.type === 'text' && previous.raw.endsWith('$')) return
   const match = inlineFormula.exec(source)
   if (match?.index === 0) return { type: 'inlineMath', raw: match[0], latex: match[1] }
 }

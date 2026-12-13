@@ -46,6 +46,54 @@ test('currency, escaped dollars, double dollars in prose, and code do not become
   editor.destroy()
 })
 
+test('escaped dollars stay literal through repeated page saves and reopens', () => {
+  const editor = makeEditor()
+  const text = [
+    String.raw`Literal \$x\$, **\$bold\$**, and \$$y$.`,
+    'It costs $5 and $10. `$code$`',
+    String.raw`\$\$` + '\nx\n' + String.raw`\$\$`,
+    '```\n$x$\n```',
+  ].join('\n\n')
+  loadAnnotatedMarkdown(editor, { text })
+  const original = editor.getJSON()
+  assert.deepEqual(original.content[0].content.filter(node => node.type === 'inlineMath').map(node => node.attrs.latex), ['y'])
+  for (let i = 0; i < 3; i++) {
+    const saved = snapshot(editor, [], {})
+    assert.ok(saved.text.includes(String.raw`\$x\$`))
+    assert.ok(saved.text.includes('`$code$`'))
+    assert.ok(saved.text.includes('```\n$x$\n```'))
+    loadAnnotatedMarkdown(editor, saved)
+    assert.deepEqual(editor.getJSON(), original)
+  }
+  editor.destroy()
+})
+
+test('inline math in tables escapes pipes without dropping LaTeX backslashes or neighboring cells', () => {
+  const editor = makeEditor()
+  const latex = String.raw`|x| + \|y\| + \\|z|`
+  const markdown = [
+    String.raw`| $\|x\|$ | Right | `,
+    '| --- | --- |',
+    String.raw`| $\|x\| + \\\|y\\\| + \\\\\|z\|$ | after | `,
+    '',
+    '$' + latex + '$',
+  ].join('\n')
+  loadAnnotatedMarkdown(editor, { text: markdown })
+  const original = editor.getJSON()
+  const [table, outside] = original.content
+  assert.equal(table.content[0].content[0].content[0].content[0].attrs.latex, '|x|')
+  assert.equal(table.content[1].content[0].content[0].content[0].attrs.latex, latex)
+  assert.equal(table.content[1].content[1].content[0].content[0].text, 'after')
+  assert.equal(outside.content[0].attrs.latex, latex)
+  for (let i = 0; i < 3; i++) {
+    const saved = snapshot(editor, [], {})
+    assert.ok(saved.text.includes(markdown.split('\n')[2].trimEnd()))
+    loadAnnotatedMarkdown(editor, saved)
+    assert.deepEqual(editor.getJSON(), original)
+  }
+  editor.destroy()
+})
+
 function typeIn(editor, text, trigger, at = text.length + 1) {
   const doc = editor.schema.node('doc', null, [editor.schema.node('paragraph', null, text && editor.schema.text(text))])
   const plugins = editor.extensionManager.plugins

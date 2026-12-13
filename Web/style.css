@@ -127,6 +127,17 @@ article{min-width:0}
 .code-block{margin:1em 0;border-radius:4px;background:var(--key)}
 .code-block-toolbar{display:flex;justify-content:flex-end;padding:6px 8px 0}
 .tiptap .code-block pre{margin:0;padding-top:6px}
+.math-block{margin:.8em 0}
+.math-inline{display:inline}
+.math-formula{font:inherit;color:var(--text);padding:0;max-width:100%;vertical-align:baseline}
+.math-formula.math-hint,.math-formula:focus-visible{color:var(--text2)}
+.math-hint{font:italic .85em var(--serif)}
+.math-block .math-formula{display:block;width:100%;overflow-x:auto;text-align:center}
+.math-block .katex-display{margin:.2em 0}
+.math-block .katex-display>.katex{width:max-content;min-width:100%}
+.math-source,.math-source:focus{background:none;border:0;outline:0;border-radius:0;color:var(--text);padding:.2em 0;font:.83em/1.5 ui-monospace,Menlo,monospace;resize:none;overflow:hidden;overflow-wrap:anywhere}
+.math-block .math-source{width:100%}
+.math-inline .math-source{width:28ch;max-width:calc(100% - .4em);margin-inline-start:.4em;vertical-align:middle}
 .code-block :is(.hljs-comment,.hljs-quote){color:var(--text2);font-style:italic}
 .code-block :is(.hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-type){color:color-mix(in srgb,var(--ink-6) 75%,var(--text))}
 .code-block :is(.hljs-string,.hljs-regexp,.hljs-addition){color:var(--status-green)}
@@ -333,7 +344,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
   .app:has(.update-pop[data-hidden=false]) .page-area[data-comments-open=true] .comments-slot{grid-column:1;grid-row:2/-1}
 }
 @media(prefers-reduced-motion:reduce){.app{--sidebar-motion:0ms}.tab,.tab .icon-button,.todo-section,.todo-section .side-action,.feedback-slot{transition:none}.context-menu{animation:none}.icon-button:active,.filled:active{transform:none}}
-@media print{.topbar,.sidebar-shell,.word-count,.feedback-flag,.comments-slot,.breadcrumbs,.update-anchor,.update-connect,.update-restart,.corner-panels,.code-block-toolbar{display:none}.app,.scroll{height:auto;overflow:visible}.page-area{padding:0;display:block!important;max-width:none}}
+@media print{.topbar,.sidebar-shell,.word-count,.feedback-flag,.comments-slot,.breadcrumbs,.update-anchor,.update-connect,.update-restart,.corner-panels,.code-block-toolbar,.math-source{display:none}.app,.scroll{height:auto;overflow:visible}.page-area{padding:0;display:block!important;max-width:none}}
 .google-docs-logo{display:block;flex:none}
 .palette-row .icon{display:grid;place-items:center;width:18px;flex:none}
 .palette-row.google-import:disabled{opacity:1}

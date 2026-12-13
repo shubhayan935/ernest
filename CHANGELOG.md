@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Write LaTeX equations offline: choose **Math** from the slash menu or type `$$` on its own line. Wrap inline math in single dollar signs, and click any equation to edit it.
 - Upload to Google Docs from a page's right-click menu or ⌘K. Formatting and images come along, and subpages become tabs. After that, edits to uploaded or imported pages sync to the Doc a few seconds after you stop typing, and right away when you switch tabs, press ⌘S or quit. If someone changed the Doc in Google meanwhile, Ernest pauses and asks which version to keep. Signing in again once is needed for edit access.
 - Import Google Docs: paste a Docs link into ⌘T, or hover a Docs link in a page and click the Docs icon to pull it in as a subpage. The first import opens Google sign-in in your browser. Formatting and images come along for offline use, and tabs and linked docs become subpages.
 - Use the same Ernest dropdown for code languages, appearance and page width, with borderless text-field focus.

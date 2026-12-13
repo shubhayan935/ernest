@@ -7,6 +7,7 @@ export const blocks = [
   ['Numbered list', 'List with numbers', 'list', 'block6', '⌘ ⌥ 6', ['ordered steps']],
   ['Checklist', 'Things to do', 'check', 'block4', '⌘ ⌥ 4', ['tasks', 'to do', 'checkbox']],
   ['Quote', 'Quote someone', 'page', 'block7', '⌘ ⌥ 7', ['citation', 'blockquote']],
+  ['Math', 'LaTeX equation', 'code', 'mathBlock', '', ['equation', 'latex', 'formula']],
   ['Callout', 'Box that stands out', 'page', 'block9', '⌘ ⌥ 9', ['note box', 'tip', 'warning']],
   ['Divider', 'Line between sections', 'page', 'divider', '', ['horizontal rule', 'line separator']],
   ['Code block', 'Code, kept as typed', 'code', 'block8', '⌘ ⌥ 8', ['snippet', 'programming']],

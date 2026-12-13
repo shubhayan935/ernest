@@ -1,4 +1,73 @@
-import { TextSelection } from '@tiptap/pm/state'
+import { Selection, TextSelection } from '@tiptap/pm/state'
+import { blockCommands, blocks } from './commands.js'
+
+export const blockStyles = blocks
+  .filter(([, , , id]) => id !== 'block9' && (Object.hasOwn(blockCommands, id) || id === 'mathBlock'))
+  .map(([label, , , id]) => [id, id === 'mathBlock' ? 'Math block' : label])
+
+const wrapperStyle = { bulletList: 'block5', orderedList: 'block6', taskList: 'block4', blockquote: 'block7', callout: 'block9' }
+
+export function selectedBlockStyle({ doc, selection }) {
+  const styles = new Set()
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (!node.isTextblock) return
+    const $pos = doc.resolve(pos)
+    let style = node.type.name === 'heading' ? 'block' + node.attrs.level
+      : node.type.name === 'codeBlock' ? 'block8' : 'block0'
+    for (let depth = $pos.depth; depth > 0; depth--) {
+      const wrapper = wrapperStyle[$pos.node(depth).type.name]
+      if (wrapper) { style = wrapper; break }
+    }
+    styles.add(style)
+    return false
+  })
+  return styles.size === 1 ? [...styles][0] : null
+}
+
+function convertToMath({ tr }) {
+  const ranges = []
+  const { mathBlock, paragraph } = tr.doc.type.schema.nodes
+  let valid = true
+  tr.doc.nodesBetween(tr.selection.from, tr.selection.to, (node, pos, parent, index) => {
+    if (node.isBlock && node.isAtom) valid = false
+    if (!node.isTextblock) return
+    let latex = ''
+    for (const child of node.content.content) {
+      if (child.isText) latex += child.text
+      else if (child.type.name === 'hardBreak') latex += '\n'
+      else if (child.type.name === 'inlineMath') latex += child.attrs.latex
+      else valid = false
+    }
+    if (!parent.canReplaceWith(index, index + 1, mathBlock)) valid = false
+    ranges.push({ pos, size: node.nodeSize, latex })
+    return false
+  })
+  if (!valid || !ranges.length) return false
+  for (const { pos, size, latex } of ranges.reverse()) {
+    tr.replaceWith(pos, pos + size, mathBlock.create({ latex }))
+  }
+  const start = ranges.at(-1).pos
+  if (tr.doc.childCount === ranges.length) tr.insert(tr.doc.content.size, paragraph.create())
+  tr.setSelection(Selection.near(tr.doc.resolve(start)))
+  return true
+}
+
+export function convertBlockStyle(editor, id, { focus = true } = {}) {
+  const { selection } = editor.state
+  if (!(selection instanceof TextSelection) || selection.empty ||
+      !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
+  return editor.commands.command(({ chain, tr }) => {
+    const conversion = chain().clearNodes()
+    if (id === 'mathBlock') conversion.command(convertToMath)
+    else if (id !== 'block0') blockCommands[id](conversion)
+    if (!conversion.run()) {
+      tr.setMeta('preventDispatch', true)
+      return false
+    }
+    if (focus) chain().focus(null, { scrollIntoView: false }).run()
+    return true
+  })
+}
 
 export function observeSelectionToolbar(editorView, toolbar, layout) {
   const viewport = toolbar.ownerDocument.defaultView
@@ -11,13 +80,15 @@ export function observeSelectionToolbar(editorView, toolbar, layout) {
     }
     const { from, to } = selection
     const a = editorView.coordsAtPos(from), b = editorView.coordsAtPos(to)
-    toolbar.style.left = Math.max(145, Math.min(viewport.innerWidth - 145, (a.left + b.right) / 2)) + 'px'
+    const inset = Math.min(viewport.innerWidth / 2, Math.max(145, (toolbar.offsetWidth || 0) / 2 + 8))
+    toolbar.style.left = Math.max(inset, Math.min(viewport.innerWidth - inset, (a.left + b.right) / 2)) + 'px'
     toolbar.style.top = Math.max(46, Math.min(a.top, b.top) - 39) + 'px'
     toolbar.style.visibility = ''
   }
   position()
   const observer = new viewport.ResizeObserver(position)
   layout.forEach(element => observer.observe(element))
+  observer.observe(toolbar)
   viewport.addEventListener('resize', position)
   return () => {
     observer.disconnect()

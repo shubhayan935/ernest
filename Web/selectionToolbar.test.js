@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
+import TaskItem from '@tiptap/extension-task-item'
+import TaskList from '@tiptap/extension-task-list'
 import { loadAnnotatedMarkdown } from './annotations.js'
 import { markdownExtensions } from './markdown.js'
-import { observeSelectionToolbar } from './selectionToolbar.js'
+import { convertBlockStyle, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar.js'
 
 function createEditor(text) {
   return new Editor({
     element: null,
-    extensions: markdownExtensions,
+    extensions: [...markdownExtensions, TaskList, TaskItem.configure({ nested: true })],
     content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
   })
 }
@@ -31,7 +33,7 @@ test('the toolbar remeasures the same selection when editor layout or viewport c
   const editorView = { get state() { return editor.state }, coordsAtPos: pos => ({ left: x + pos, right: x + pos, top: 160 }) }
   const stop = observeSelectionToolbar(editorView, toolbar, layout)
   assert.deepEqual(toolbar.style, { left: '200px', top: '121px', visibility: '' })
-  assert.deepEqual(observed, layout)
+  assert.deepEqual(observed, [...layout, toolbar])
 
   x += 80
   layoutChange()
@@ -40,6 +42,11 @@ test('the toolbar remeasures the same selection when editor layout or viewport c
   viewport.innerWidth = 400
   viewport.dispatchEvent(new Event('resize'))
   assert.equal(toolbar.style.left, '255px')
+  toolbar.offsetWidth = 320
+  layoutChange()
+  assert.equal(toolbar.style.left, '232px')
+  toolbar.offsetWidth = 0
+  layoutChange()
   stop()
   assert.deepEqual(observed, [])
   x = 140
@@ -53,7 +60,7 @@ test('the toolbar does not measure stale endpoints after restoring a shorter sna
   editor.commands.setTextSelection({ from: 10, to: 30 })
   const viewport = Object.assign(new EventTarget(), {
     innerWidth: 800,
-    ResizeObserver: class { disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
   })
   const toolbar = { ownerDocument: { defaultView: viewport }, style: {} }
   const measured = []
@@ -72,5 +79,46 @@ test('the toolbar does not measure stale endpoints after restoring a shorter sna
   assert.equal(toolbar.style.visibility, 'hidden')
   assert.deepEqual(measured, [10, 30])
   stop()
+  editor.destroy()
+})
+
+test('the block picker converts the whole block while keeping the highlighted text selected', () => {
+  const editor = createEditor('An example')
+  editor.commands.setTextSelection({ from: 4, to: 11 })
+  for (const [id, type] of [
+    ['block1', 'heading'], ['block2', 'heading'], ['block3', 'heading'],
+    ['block5', 'bulletList'], ['block6', 'orderedList'], ['block4', 'taskList'],
+    ['block7', 'blockquote'], ['block8', 'codeBlock'], ['block0', 'paragraph'],
+  ]) {
+    assert.equal(convertBlockStyle(editor, id, { focus: false }), true)
+    assert.equal(editor.state.doc.firstChild.type.name, type)
+    assert.equal(selectedBlockStyle(editor.state), id)
+    const { doc, selection: { from, to } } = editor.state
+    assert.equal(doc.textBetween(from, to), 'example')
+    assert.equal(doc.textContent, 'An example')
+  }
+  assert.equal(convertBlockStyle(editor, 'block0', { focus: false }), false)
+  editor.destroy()
+})
+
+test('a mixed range can convert to a common style without restyling unselected blocks', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: 'Before\n\n# One\n\nTwo\n\nAfter' })
+  editor.commands.setTextSelection({ from: 10, to: 17 })
+  assert.equal(selectedBlockStyle(editor.state), null)
+  assert.equal(convertBlockStyle(editor, 'block5', { focus: false }), true)
+  assert.deepEqual(editor.state.doc.content.content.map(node => [node.type.name, node.textContent]),
+    [['paragraph', 'Before'], ['bulletList', 'OneTwo'], ['paragraph', 'After']])
+  assert.equal(selectedBlockStyle(editor.state), 'block5')
+  editor.destroy()
+})
+
+test('math conversion uses the full block as LaTeX instead of replacing only the selected text', () => {
+  const editor = createEditor('x^2 + y^2')
+  editor.commands.setTextSelection({ from: 5, to: 8 })
+  assert.equal(convertBlockStyle(editor, 'mathBlock', { focus: false }), true)
+  assert.equal(editor.state.doc.firstChild.type.name, 'mathBlock')
+  assert.equal(editor.state.doc.firstChild.attrs.latex, 'x^2 + y^2')
+  assert.equal(editor.state.doc.lastChild.type.name, 'paragraph')
   editor.destroy()
 })

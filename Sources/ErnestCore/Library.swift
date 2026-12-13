@@ -167,11 +167,9 @@ public struct Library {
             let reference = assetReference(match.name, page: page)
             if reference != markdown[match.range] { result.replaceSubrange(match.range, with: reference) }
         }
-        guard result.range(of: "data:image/", options: .caseInsensitive) != nil else { return result }
         let inline = result
         var references: [String: String] = [:]
-        for match in ImageAsset.inlineURLs.matches(in: inline, range: NSRange(inline.startIndex..., in: inline)).reversed() {
-            guard let range = Range(match.range, in: inline) else { continue }
+        for range in ImageAsset.inlineReferences(in: inline).reversed() {
             let source = String(inline[range])
             let reference: String
             if let cached = references[source] {

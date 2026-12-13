@@ -388,9 +388,7 @@ function App() {
     if (!values.some(item => /data:image\//i.test(item.text))) return value
     const replacements = new Map()
     for (const item of values) {
-      await externalizeInlineImages(item.text, async source => {
-        if (!replacements.has(source)) replacements.set(source, await send('storeImage', { id: value.id, text: source }))
-      })
+      await externalizeInlineImages(item.text, source => send('storeImage', { id: value.id, text: source }), replacements)
     }
     if (!replacements.size) return value
     const replace = item => ({ ...item, text: replaceInlineImages(item.text, replacements) })
@@ -676,7 +674,7 @@ function App() {
         reader.readAsDataURL(file)
       })
       const src = await send('storeImage', { id, text })
-      if (state.current.id === id) editor.chain().focus().setImage({ src, alt: file.name }).run()
+      if (src && state.current.id === id) editor.chain().focus().setImage({ src, alt: file.name }).run()
     } catch (error) {
       setError(error.message)
     }

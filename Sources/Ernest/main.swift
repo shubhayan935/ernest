@@ -355,7 +355,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             Task { await googleSync.flush() }
             return try library.read(page)
         case "storeImage":
-            guard let image = ImageAsset(inline: text), image.data.count <= GoogleDocsImport.maxImageBytes else {
+            guard let image = ImageAsset(inline: text) else { return NSNull() }
+            guard image.data.count <= GoogleDocsImport.maxImageBytes else {
                 throw ImageAssetError.invalidImage
             }
             return try library.storeImage(image, for: page)

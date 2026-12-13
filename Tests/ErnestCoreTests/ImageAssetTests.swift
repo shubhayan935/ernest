@@ -2,6 +2,19 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func imageExamplesAreNotMigratedInsideMarkdownCode() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let source = "data:image/png;base64,AA=="
+    let malformed = "data:image/png;base64,A"
+    let examples = "Example: ``![inline](\(source))``\n\n~~~markdown\n![fenced](\(source))\n~~~~\n\n![broken](\(malformed))\n\n"
+    let page = try library.create(markdown: examples + "![actual](\(source))")
+    let body = try library.markdown(page)
+    #expect(body.hasPrefix(examples))
+    #expect(body.hasSuffix(".png)"))
+}
+
 @Test func legacyPageAndHistoryMigrateTogether() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

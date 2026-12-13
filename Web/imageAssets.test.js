@@ -28,3 +28,17 @@ test('history keeps the most recent distinct states within the shared UTF-8 budg
   const entries = Array.from({ length: 15 }, (_, i) => ({ text: String(i) }))
   assert.deepEqual(compactHistory(entries, []).undo, entries.slice(-12))
 })
+
+test('code examples and malformed data images survive a save beside a valid image', async () => {
+  const image = 'data:image/png;base64,AA=='
+  const broken = 'data:image/png;base64,A'
+  const examples = '\x60\x60![](' + image + ')\x60\x60\n\n~~~markdown\n![](' + image + ')\n~~~~\n\n![](' + broken + ')\n\n'
+  const text = examples + '![](' + image + ')'
+  const attempted = []
+  const replacements = await externalizeInlineImages(text, source => {
+    attempted.push(source)
+    return source === broken ? null : '.assets/actual.png'
+  })
+  assert.deepEqual(attempted, [broken, image])
+  assert.equal(replaceInlineImages(text, replacements), examples + '![](.assets/actual.png)')
+})

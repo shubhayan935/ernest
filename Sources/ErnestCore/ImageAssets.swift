@@ -18,8 +18,11 @@ public struct ImageAsset: Sendable {
     ]
     private static let references = try! NSRegularExpression(
         pattern: #"(?:^|(?<=[(<"']))(?:\.\./)*\.assets/([0-9a-f]{64}\.[a-z0-9]+)"#)
-    static let inlineURLs = try! NSRegularExpression(
+    private static let inlineURLs = try! NSRegularExpression(
         pattern: #"(?i)data:image/[a-z0-9.+-]+(?:;[^;,\s<>")]+)*;base64,[a-z0-9+/=%]+"#)
+    private static let code = try! NSRegularExpression(
+        pattern: #"^[ \t]*(?:>[ \t]*)*(?<fence>\x60{3,}(?!\x60)|~{3,}(?!~))[^\r\n]*(?:\r?\n|$)[\s\S]*?(?:^[ \t]*(?:>[ \t]*)*\k<fence>(?:(?<=\x60)\x60*|(?<=~)~*)[ \t]*\r?$|(?![\s\S]))|(?<![\\\x60])(?<ticks>\x60+)(?!\x60)(?:(?!\r?\n[ \t]*\r?\n)[\s\S])*?(?<!\x60)\k<ticks>(?!\x60)"#,
+        options: .anchorsMatchLines)
 
     public init(data: Data, type: String?) {
         self.data = data
@@ -56,6 +59,16 @@ public struct ImageAsset: Sendable {
         return references.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             guard let range = Range(match.range, in: text), let name = Range(match.range(at: 1), in: text) else { return nil }
             return (range, String(text[name]))
+        }
+    }
+
+    static func inlineReferences(in text: String) -> [Range<String.Index>] {
+        guard text.range(of: "data:image/", options: .caseInsensitive) != nil else { return [] }
+        let entire = NSRange(text.startIndex..., in: text)
+        let protected = code.matches(in: text, range: entire).map(\.range)
+        return inlineURLs.matches(in: text, range: entire).compactMap { match in
+            guard !protected.contains(where: { $0.contains(match.range.location) }) else { return nil }
+            return Range(match.range, in: text)
         }
     }
 

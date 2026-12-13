@@ -387,6 +387,13 @@ private struct Converter {
         var text: String
         if run.code {
             let fence = GoogleDocs.backtickFence(for: core, minimum: 1)
+            if fence.count >= 3, run.text.contains("\u{0b}") {
+                return run.text.components(separatedBy: "\u{0b}").map { line in
+                    var part = run
+                    part.text = line
+                    return render(part)
+                }.joined(separator: "\u{0b}")
+            }
             let padding = core.first == "`" || core.last == "`" ? " " : ""
             text = fence + padding + core + padding + fence
         } else {

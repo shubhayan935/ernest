@@ -85,6 +85,25 @@ private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
     #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
 }
 
+@Test func inlineMonospaceSoftBreakDoesNotOpenAFence() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let body = ["content": [
+        ["paragraph": ["elements": [
+            ["textRun": ["content": "before\u{0b}a``b", "textStyle": mono]],
+            ["textRun": ["content": " tail\n"]],
+        ]]],
+        ["paragraph": ["elements": [["textRun": ["content": "Next paragraph\n"]]]]],
+    ]]
+    let markdown = GoogleDocs.parse(["body": body]).tabs[0].markdown
+    #expect(markdown == "`before`\\\n```a``b``` tail\n\nNext paragraph\n")
+    #expect(DocBlocks.parse(markdown) == [
+        .paragraph(heading: 0, quote: false, spans: [
+            DocSpan("before", code: true), DocSpan("\u{0b}"), DocSpan("a``b", code: true), DocSpan(" tail"),
+        ]),
+        .paragraph(heading: 0, quote: false, spans: [DocSpan("Next paragraph")]),
+    ])
+}
+
 private func fixture(_ id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/google-docs/\(id).json")

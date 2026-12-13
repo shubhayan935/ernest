@@ -105,6 +105,7 @@ function liftNestedText(tr) {
   const target = liftTarget(range)
   if (target === null || !isListItem($from.node(target))) return false
   tr.lift(range, target)
+  tr.setBlockType(tr.selection.from, tr.selection.to, tr.doc.type.schema.nodes.paragraph)
   return true
 }
 

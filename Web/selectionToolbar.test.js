@@ -218,6 +218,20 @@ test('turning a nested bullet into text leaves its siblings under the same paren
   editor.destroy()
 })
 
+test('turning a nested list heading into text converts the lifted heading to a paragraph', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: '- parent\n  - first\n  - selected\n\n    ## heading\n  - last' })
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'heading') editor.commands.setTextSelection({ from: pos + 1, to: pos + node.nodeSize - 1 })
+  })
+  assert.equal(convertBlockStyle(editor, 'block0', { focus: false }), true)
+  const parent = editor.state.doc.firstChild.firstChild
+  assert.deepEqual(parent.content.content.map(node => [node.type.name, node.textContent]),
+    [['paragraph', 'parent'], ['bulletList', 'firstselected'], ['paragraph', 'heading'], ['bulletList', 'last']])
+  assert.equal(selectedBlockStyle(editor.state), 'block0')
+  editor.destroy()
+})
+
 test('a mixed code conversion preserves existing language attributes and the full selection', () => {
   const editor = createEditor('unused')
   loadAnnotatedMarkdown(editor, { text: 'Before\n\n```javascript\nlet x = 1\n```\n\nAfter' })

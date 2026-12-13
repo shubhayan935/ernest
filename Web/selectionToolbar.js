@@ -135,12 +135,13 @@ function convertMixedStyles(chain, tr, id, blocks) {
   return true
 }
 
-export function convertBlockStyle(editor, id, { focus = true } = {}) {
+export function convertBlockStyle(editor, id, { focus = true, scroller } = {}) {
   const { selection } = editor.state
   const fromMath = isMathBlockSelection(selection)
   if ((!fromMath && (!(selection instanceof TextSelection) || selection.empty)) ||
       !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
-  return editor.commands.command(({ chain, tr }) => {
+  const scrollTop = id === 'mathBlock' ? scroller?.scrollTop : undefined
+  const converted = editor.commands.command(({ chain, tr }) => {
     if (fromMath) convertFromMath(tr, id)
     const blocks = fromMath ? [] : selectedTextBlocks(tr)
     const converted = blocks.some(({ style }) => style === id)
@@ -153,6 +154,9 @@ export function convertBlockStyle(editor, id, { focus = true } = {}) {
     if (focus) chain().focus(null, { scrollIntoView: false }).run()
     return true
   })
+  // WebKit's ProseMirror scroll fallback can follow a surviving paragraph shifted by the new math block.
+  if (scrollTop !== undefined && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop
+  return converted
 }
 
 export function observeSelectionToolbar(editorView, toolbar, layout) {

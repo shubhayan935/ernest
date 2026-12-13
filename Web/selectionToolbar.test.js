@@ -125,6 +125,17 @@ test('math conversion uses the full block as LaTeX instead of replacing only the
   editor.destroy()
 })
 
+test('converting to math retains the page scroll position across the document update', () => {
+  const editor = createEditor('x^2 + y^2')
+  const scroller = { scrollTop: 12 }
+  editor.commands.setTextSelection({ from: 1, to: 4 })
+  editor.on('update', () => { scroller.scrollTop += 29 })
+  assert.equal(convertBlockStyle(editor, 'mathBlock', { focus: false, scroller }), true)
+  assert.equal(scroller.scrollTop, 12)
+  assert.equal(selectedBlockStyle(editor.state), 'mathBlock')
+  editor.destroy()
+})
+
 test('a selected math block anchors the picker and converts edited LaTeX back to text or code', () => {
   const editor = createEditor('unused')
   const latex = '\\frac{a}{b}\n\nx^2'

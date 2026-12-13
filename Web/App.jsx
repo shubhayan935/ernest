@@ -1276,7 +1276,8 @@ function App() {
     {menu && <ContextMenu menu={menu} dismiss={() => setMenu(null)} />}
     {toolbarSelection && <div className="selection-toolbar" ref={selectionToolbar} onMouseDown={e => e.preventDefault()}>
       <Dropdown label="Block style" options={blockStyles} value={selectedBlockStyle(editor.state)}
-        placeholder="Block style" align="start" change={value => convertBlockStyle(editor, value)} />
+        placeholder="Block style" align="start"
+        change={value => convertBlockStyle(editor, value, { scroller: typewriter ? null : scroller.current })} />
       {!mathToolbar && <>
         <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
         <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>

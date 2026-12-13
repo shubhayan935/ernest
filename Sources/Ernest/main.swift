@@ -418,7 +418,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                     }
                 } else if file.pathExtension.lowercased() == "md" {
                     imported.append(try library.create(title: file.deletingPathExtension().lastPathComponent, parent: parent,
-                                                      markdown: String(contentsOf: file, encoding: .utf8)))
+                                                      markdown: String(contentsOf: file, encoding: .utf8),
+                                                      sourceDirectory: file.deletingLastPathComponent()))
                 }
             }
             for url in panel.urls { try importFile(url) }
@@ -435,7 +436,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                         catch { NSAlert(error: error).runModal() }
                     }
                 } else {
-                    let output = format == "md" ? try library.portableMarkdown(text) : text
+                    let output = format == "md" ? library.portableMarkdown(text) : text
                     try Data(output.utf8).write(to: url, options: .atomic)
                 }
             }

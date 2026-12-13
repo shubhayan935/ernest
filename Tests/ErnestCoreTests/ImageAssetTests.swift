@@ -15,6 +15,29 @@ import Testing
     #expect(body.hasSuffix(".png)"))
 }
 
+@Test func importingMarkdownCopiesAssetsAndExportsWithMissingAssets() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = try Library(root: root.appendingPathComponent("source"))
+    let destination = try Library(root: root.appendingPathComponent("destination"))
+    let parent = try source.create(title: "Parent")
+    let sourcePage = try source.create(title: "Draft", parent: parent)
+    let png = Data([0x89, 0x50, 0x4E, 0x47])
+    let reference = try source.storeImage(ImageAsset(data: png, type: "image/png"), for: sourcePage)
+    let missing = ".assets/" + String(repeating: "f", count: 64) + ".png"
+    let sourceFile = try source.url(sourcePage)
+    try Data("![present](\(reference))\n![missing](../\(missing))".utf8).write(to: sourceFile)
+
+    let page = try destination.create(title: "Draft", markdown: String(contentsOf: sourceFile, encoding: .utf8),
+                                      sourceDirectory: sourceFile.deletingLastPathComponent())
+    let imported = try destination.markdown(page)
+    let local = String(reference.dropFirst(3))
+    #expect(imported == "![present](\(local))\n![missing](\(missing))")
+    #expect(try destination.localImage(local)?.data == png)
+    #expect(destination.portableMarkdown(imported) ==
+        "![present](data:image/png;base64,\(png.base64EncodedString()))\n![missing](\(missing))")
+}
+
 @Test func legacyPageAndHistoryMigrateTogether() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -35,7 +58,7 @@ import Testing
     let reference = try markdown[#require(ImageAsset.markdownReferences(in: markdown).first).range]
     #expect(reference.hasPrefix("../.assets/"))
     #expect(try library.localImage(String(reference))?.data == bytes)
-    #expect(try library.portableMarkdown(markdown) == body)
+    #expect(library.portableMarkdown(markdown) == body)
     #expect(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(".assets").path).count == 1)
     #expect(try Data(contentsOf: sidecar).count < 1_024)
     #expect((migrated["undo"] as? [[String: String]])?.first?["text"] == "Prior\n\n![diagram](\(reference))\n")

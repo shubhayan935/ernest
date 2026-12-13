@@ -109,12 +109,14 @@ public struct Library {
     }
 
     @discardableResult
-    public func create(title: String = "Untitled", parent: String? = nil, markdown: String = "") throws -> String {
+    public func create(title: String = "Untitled", parent: String? = nil, markdown: String = "",
+                       sourceDirectory: URL? = nil) throws -> String {
         let directory = try parent.map { try url($0).deletingPathExtension() } ?? root
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = availableFile(in: directory, title: clean(title))
         let id = String(file.path.dropFirst(root.path.count + 1))
-        try Data(prepareImages(in: markdown, page: id).utf8).write(to: file, options: [.atomic])
+        let imported = try sourceDirectory.map { try importImages(in: markdown, from: $0, page: id) } ?? markdown
+        try Data(prepareImages(in: imported, page: id).utf8).write(to: file, options: [.atomic])
         return id
     }
 
@@ -159,6 +161,23 @@ public struct Library {
 
     private func assetReference(_ name: String, page: String) -> String {
         String(repeating: "../", count: page.filter { $0 == "/" }.count) + ".assets/" + name
+    }
+
+    private func importImages(in markdown: String, from directory: URL, page: String) throws -> String {
+        var result = markdown
+        for match in ImageAsset.markdownReferences(in: markdown).reversed() {
+            let source = directory.appendingPathComponent(String(markdown[match.range])).standardizedFileURL
+            let folder = source.deletingLastPathComponent()
+            guard let type = ImageAsset.type(for: match.name),
+                  let folderInfo = try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]),
+                  folderInfo.isSymbolicLink == false,
+                  let info = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  info.isRegularFile == true, info.isSymbolicLink == false,
+                  let data = try? Data(contentsOf: source), !data.isEmpty else { continue }
+            let reference = try storeImage(ImageAsset(data: data, type: type), for: page)
+            result.replaceSubrange(match.range, with: reference)
+        }
+        return result
     }
 
     public func prepareImages(in markdown: String, page: String) throws -> String {
@@ -213,10 +232,10 @@ public struct Library {
         try String(contentsOf: url(id), encoding: .utf8)
     }
 
-    public func portableMarkdown(_ markdown: String) throws -> String {
+    public func portableMarkdown(_ markdown: String) -> String {
         var result = markdown
         for match in ImageAsset.markdownReferences(in: markdown).reversed() {
-            let image = try image(named: match.name)
+            guard let image = try? image(named: match.name) else { continue }
             result.replaceSubrange(match.range, with: "data:\(image.type);base64,\(image.data.base64EncodedString())")
         }
         return result

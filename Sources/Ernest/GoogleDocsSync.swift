@@ -275,8 +275,8 @@ final class GoogleDocsSync {
             guard let tab = find(doc.tabs) ?? (link.tab.isEmpty ? doc.tabs.first : nil) else { throw GoogleDocsClientError.noAccess }
             var images: [URL: String] = [:]
             for url in Set(tab.images.values) {
-                if let (data, type) = try? await client.image(url), data.count <= GoogleDocsImport.maxImageBytes {
-                    images[url] = GoogleDocsImport.dataURL(data, type: type)
+                if let (data, type) = try? await client.image(url), !data.isEmpty, data.count <= GoogleDocsImport.maxImageBytes {
+                    images[url] = try library.storeImage(ImageAsset(data: data, type: type), for: page)
                 }
             }
             let links = library.googleLinks()
@@ -299,11 +299,17 @@ final class GoogleDocsSync {
 
     private func uploadImages(_ sources: Set<String>) async throws -> (images: [String: String], uploaded: [String]) {
         var images: [String: String] = [:], uploaded: [String] = []
-        for source in sources {
-            guard let (data, type) = GoogleDocsImport.decode(source) else { continue }
-            let file = try await client.uploadImage(data, type: type)
-            images[source] = file.url
-            uploaded.append(file.id)
+        do {
+            let library = library()
+            for source in sources {
+                guard let image = try library.localImage(source) else { continue }
+                let file = try await client.uploadImage(image.data, type: image.type)
+                images[source] = file.url
+                uploaded.append(file.id)
+            }
+        } catch {
+            for id in uploaded { await discard(id) }
+            throw error
         }
         return (images, uploaded)
     }

@@ -72,7 +72,13 @@ private func fixture(_ id: String) throws -> [String: Any] {
     let overview = try String(contentsOf: library.url(page), encoding: .utf8)
     #expect(overview.contains("[the research doc](ernest://page/Launch%20plan/Research%20notes.md)"))
     #expect(overview.contains("[details](ernest://page/Launch%20plan/Details.md)"))
-    #expect(overview.contains("![Roadmap](data:image/png;base64,\(png.base64EncodedString()))"))
+    let image = try #require(DocBlocks.parse(overview).compactMap { block -> String? in
+        if case let .image(source) = block { return source }
+        return nil
+    }.first)
+    #expect(overview.contains("![Roadmap](\(image))"))
+    #expect(image.hasPrefix(".assets/"))
+    #expect(try library.localImage(image)?.data == png)
     let research = try String(contentsOf: library.url("Launch plan/Research notes.md"), encoding: .utf8)
     #expect(research.contains("[the plan](ernest://page/Launch%20plan.md)"))
     await #expect(throws: GoogleDocsError.notADocument) {

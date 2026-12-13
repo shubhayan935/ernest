@@ -9,7 +9,9 @@ import { extensions, loadSnapshot } from './extensions'
 import { blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
+import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
+import { compactHistory } from './saveHistory'
 import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
@@ -198,7 +200,7 @@ function App() {
       }
     },
     onUpdate() { app.current.edit?.() },
-    onSelectionUpdate() { app.current.inspect?.() },
+    onSelectionUpdate({ transaction }) { if (!transaction.docChanged) app.current.inspect?.() },
   })
 
   useEffect(() => {
@@ -264,7 +266,7 @@ function App() {
     if (google[id]) { await send('openURL', { text: google[id].url }); return }
     setUploading(id); setError('')
     try {
-      if (id === state.current.id) while (state.current.saving || state.current.pendingSave) await persist()
+      if (id === state.current.id) await flushEdits()
       await send('googleUpload', { id })
       setNotice('Uploaded “' + names(id).at(-1) + '” to Google Docs')
     } catch {} finally { setUploading('') }
@@ -273,7 +275,7 @@ function App() {
     const id = conflictPage
     setOverlay(''); setConflictPage('')
     try {
-      if (id === state.current.id) while (state.current.saving || state.current.pendingSave) await persist()
+      if (id === state.current.id) await flushEdits()
       setGoogle(await send('googleResolve', { id, keep }))
       setNotice(keep === 'google' ? 'Loaded the Google Docs version' : 'Google Doc updated from Ernest')
     } catch {}
@@ -296,7 +298,8 @@ function App() {
     const { from, to, empty, $from } = currentSelection
     setSelection(!empty && currentSelection instanceof TextSelection ? currentSelection : null)
     if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
-      const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+      const start = Math.max(0, $from.parentOffset - 57)
+      const text = $from.parent.textBetween(start, $from.parentOffset, undefined, '\ufffc')
       const match = /(?:^|\s)\/([^/\n]{0,55})$/.exec(text)
       if (match) {
         const start = from - match[1].length - 1
@@ -314,32 +317,48 @@ function App() {
   function persist(track = false) {
     const session = state.current
     if (!editor || session.loading || !session.id) return
+    if (!session.dirty && !track) return sendPending(session)
+    clearTimeout(session.editTimer)
+    const changedAt = session.dirtySince || Date.now()
+    track ||= Boolean(session.dirtySince)
+    session.dirty = false
+    session.dirtySince = 0
     const value = snapshot(editor, session.comments, editor.storage.canvas.data)
     const old = session.current
     const changed = !old || JSON.stringify(value) !== JSON.stringify(old)
     if (!changed && !session.pendingSave) return session.saving
     if (changed && track && old) {
-      const now = Date.now()
-      if (!session.editAt || now - session.editAt > 650) session.past = [...session.past.slice(-29), old]
-      session.editAt = now
+      if (!session.editAt || changedAt - session.editAt > 650) session.past = [...session.past.slice(-11), old]
+      session.editAt = Date.now()
       session.future = []
     }
     if (changed) {
       if (old?.text !== value.text) session.markdown = value.text
       session.current = value
-      session.pendingSave = { id: session.id, ...value, text: session.markdown,
-        undo: [...session.past], redo: [...session.future], historyVersion: 1 }
+      const { undo, redo } = compactHistory(session.past, session.future)
+      session.past = undo
+      session.future = redo
+      session.pendingSave = { id: session.id, ...value, text: session.markdown, undo, redo, historyVersion: 1 }
     }
     count()
+    return sendPending(session)
+  }
+  function sendPending(session) {
+    if (!session.pendingSave) return session.saving
     if (!session.saving) session.saving = savePending(session).finally(() => { session.saving = null })
     return session.saving
+  }
+  async function flushEdits() {
+    const session = state.current
+    while (session.dirty || session.saving || session.pendingSave) await persist()
   }
   async function savePending(session) {
     while (session.pendingSave) {
       const value = session.pendingSave
       session.pendingSave = null
       try {
-        const result = await send('save', { ...value, expectedRevision: session.diskRevision })
+        const payload = await storeInlineImages(value)
+        const result = await send('save', { ...payload, expectedRevision: session.diskRevision })
         session.diskRevision = result.revision
         session.discardedHistory.delete(value.id)
         if (result.recoveredPage) {
@@ -364,10 +383,38 @@ function App() {
       }
     }
   }
-  async function flushForQuit() {
+  async function storeInlineImages(value) {
+    const values = [value, ...value.undo, ...value.redo]
+    if (!values.some(item => /data:image\//i.test(item.text))) return value
+    const replacements = new Map()
+    for (const item of values) {
+      await externalizeInlineImages(item.text, async source => {
+        if (!replacements.has(source)) replacements.set(source, await send('storeImage', { id: value.id, text: source }))
+      })
+    }
+    if (!replacements.size) return value
+    const replace = item => ({ ...item, text: replaceInlineImages(item.text, replacements) })
     const session = state.current
+    const tr = editor.state.tr
+    tr.doc.descendants((node, pos) => {
+      if (node.type.name === 'image' && replacements.has(node.attrs.src)) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: replacements.get(node.attrs.src) })
+      }
+    })
+    if (tr.docChanged) {
+      session.loading = true
+      editor.view.dispatch(tr)
+      session.loading = false
+    }
+    session.current = replace(session.current)
+    session.markdown = replaceInlineImages(session.markdown, replacements)
+    session.past = session.past.map(replace)
+    session.future = session.future.map(replace)
+    return { ...replace(value), undo: value.undo.map(replace), redo: value.redo.map(replace) }
+  }
+  async function flushForQuit() {
     try {
-      while (session.saving || session.pendingSave) await persist()
+      await flushEdits()
       await rename()
       return true
     } catch {
@@ -378,7 +425,13 @@ function App() {
     if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
   }
   function edit() {
-    persist(true)?.catch(() => {})
+    const session = state.current
+    if (session.loading || !session.id) return
+    const now = Date.now()
+    session.dirty = true
+    session.dirtySince ||= now
+    clearTimeout(session.editTimer)
+    session.editTimer = setTimeout(() => persist()?.catch(() => {}), Math.min(300, Math.max(0, 1500 - (now - session.dirtySince))))
     inspect()
     if (typewriter) {
       const coords = editor.view.coordsAtPos(editor.state.selection.from)
@@ -399,18 +452,21 @@ function App() {
   }
   function canUseHistory(redo = false) {
     const session = state.current
+    if (session.dirty) return !redo
     return Boolean(session.current && (redo ? session.future : session.past).length)
   }
   function history(redo = false) {
-    if (!canUseHistory(redo)) return
+    persist()?.catch(() => {})
     const session = state.current
     const from = redo ? session.future : session.past
+    if (!from.length) return
     const to = redo ? session.past : session.future
     const canvasFocused = document.activeElement?.closest('.diagram')
     to.push(session.current)
     const value = from.pop()
     apply(value)
     session.editAt = 0
+    session.dirty = true
     persist()?.catch(() => {})
     if (!canvasFocused) editor.commands.focus()
   }
@@ -421,10 +477,10 @@ function App() {
     const request = ++session.opening
     let doc
     while (request === session.opening) {
-      while (session.saving || session.pendingSave) await persist()
+      await flushEdits()
       const current = session.current
       doc = await send('openPage', { id })
-      if (current === session.current) break
+      if (!session.dirty && current === session.current) break
     }
     if (request !== session.opening) return
     const old = session.id
@@ -466,12 +522,12 @@ function App() {
     const session = state.current
     const { id, opening } = session
     if (!id || (changedID && changedID !== id)) return
-    await persist()
-    if (id !== session.id || opening !== session.opening || session.pendingSave || session.saving) return
+    await flushEdits()
+    if (id !== session.id || opening !== session.opening || session.dirty || session.pendingSave || session.saving) return
     const current = session.current
     const doc = await send('openPage', { id })
     if (id === session.id && opening === session.opening && current === session.current &&
-        !session.pendingSave && !session.saving && doc.revision !== session.diskRevision) {
+        !session.dirty && !session.pendingSave && !session.saving && doc.revision !== session.diskRevision) {
       session.discardedHistory.set(id, doc.revision)
       loadPage(id, doc)
     }
@@ -500,7 +556,7 @@ function App() {
   async function commitTitle(nextTitle) {
     const id = state.current.id
     if (!id || !nextTitle || names(id).at(-1) === nextTitle) return
-    while (state.current.saving || state.current.pendingSave) await persist()
+    await flushEdits()
     if (id !== state.current.id) return
     const next = await send('rename', { id, text: nextTitle })
     if (next !== id) {
@@ -522,7 +578,7 @@ function App() {
     state.current.closed.push(id)
     if (id === active) {
       if (!remaining.length) {
-        while (state.current.saving || state.current.pendingSave) await persist()
+        await flushEdits()
         await send('closeWindow')
         return
       }
@@ -539,7 +595,7 @@ function App() {
     if (!id) return
     const session = state.current
     const current = session.id
-    while (session.saving || session.pendingSave) await persist()
+    await flushEdits()
     if (current !== session.id) return
     await send('trash', { id })
     const remaining = session.tabs.filter(tab => !isPageOrChild(tab, id))
@@ -608,13 +664,22 @@ function App() {
     }
     setOverlay(''); setNote('')
   }
-  function addImage(file) {
+  async function addImage(file) {
     if (!file?.type.startsWith('image/')) return
     if (file.size > 8 * 1024 * 1024) { setError('Choose an image smaller than 8 MB.'); return }
     const id = state.current.id
-    const reader = new FileReader()
-    reader.onload = () => { if (state.current.id === id) editor.chain().focus().setImage({ src: reader.result, alt: file.name }).run() }
-    reader.readAsDataURL(file)
+    try {
+      const text = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(file)
+      })
+      const src = await send('storeImage', { id, text })
+      if (state.current.id === id) editor.chain().focus().setImage({ src, alt: file.name }).run()
+    } catch (error) {
+      setError(error.message)
+    }
   }
 
   function matches(word) {
@@ -680,9 +745,9 @@ function App() {
       case 'newPage': await create(); break
       case 'newChild': await create(session.id || null); break
       case 'newTab': setQuery(''); setOverlay('newTab'); break
-      case 'closeWindow': await persist(); await send(action); break
+      case 'closeWindow': await flushEdits(); await send(action); break
       case 'closeTab': await closeTab(); break
-      case 'save': await persist(); setGoogle(await send('googleFlush', { interactive: true })); break
+      case 'save': await flushEdits(); setGoogle(await send('googleFlush', { interactive: true })); break
       case 'googleUpload': await uploadToGoogle(session.id); break
       case 'reopenTab': await open(session.closed.pop(), { newTab: true }); break
       case 'nextTab': case 'previousTab': await open(tabCycleTarget(tabs, active, action === 'nextTab' ? 1 : -1), { newTab: true }); break

@@ -11,6 +11,29 @@ private final class ErnestWebView: WKWebView {
 }
 
 @MainActor
+private final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
+    let library: Library
+
+    init(library: Library) { self.library = library }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        do {
+            guard let url = task.request.url, url.host == "image", url.pathComponents.count == 2 else {
+                throw ImageAssetError.invalidImage
+            }
+            let image = try library.image(named: url.lastPathComponent)
+            task.didReceive(URLResponse(url: url, mimeType: image.type, expectedContentLength: image.data.count, textEncodingName: nil))
+            task.didReceive(image.data)
+            task.didFinish()
+        } catch {
+            task.didFailWithError(error)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+@MainActor
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private var library: Library!
     private let googleDocs = GoogleDocsClient()
@@ -40,7 +63,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("ernest", isDirectory: true)
             library = try Library(root: root)
             index = try SearchIndex(at: library.root.appendingPathComponent(".search.sqlite"))
-            index.rebuild(library)
+            indexedAt = index.rebuild(library)
             if library.pages().allSatisfy({ $0.id.hasPrefix("feedback/") }) {
                 try library.create(title: "Untitled")
             }
@@ -162,6 +185,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "ernest")
+        configuration.setURLSchemeHandler(AssetSchemeHandler(library: library), forURLScheme: "ernest-asset")
         let web = ErnestWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
@@ -330,6 +354,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "openPage":
             Task { await googleSync.flush() }
             return try library.read(page)
+        case "storeImage":
+            guard let image = ImageAsset(inline: text), image.data.count <= GoogleDocsImport.maxImageBytes else {
+                throw ImageAssetError.invalidImage
+            }
+            return try library.storeImage(image, for: page)
         case "save":
             guard let revision = params["expectedRevision"] as? String else { throw LibraryError.conflict }
             let result = try library.save(page, markdown: text, previous: nil, sidecars: params,
@@ -405,7 +434,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                         catch { NSAlert(error: error).runModal() }
                     }
                 } else {
-                    try Data(text.utf8).write(to: url, options: .atomic)
+                    let output = format == "md" ? try library.portableMarkdown(text) : text
+                    try Data(output.utf8).write(to: url, options: .atomic)
                 }
             }
         case "print":
@@ -437,8 +467,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
 
     private func rebuildStatus() {
-        guard let id = todoPage, let page = library.pages().first(where: { $0.id == id }),
-              let doc = try? library.read(id), let markdown = doc["markdown"] as? String else {
+        guard let id = todoPage, let file = try? library.url(id), let markdown = try? library.markdown(id) else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
             return
@@ -450,9 +479,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             statusItem = item
         }
         let menu = NSMenu()
-        let pageItem = menu.addItem(withTitle: page.title, action: #selector(openStatusPage(_:)), keyEquivalent: "")
+        let pageItem = menu.addItem(withTitle: file.deletingPathExtension().lastPathComponent, action: #selector(openStatusPage(_:)), keyEquivalent: "")
         pageItem.target = self
-        pageItem.representedObject = page.id
+        pageItem.representedObject = id
         menu.addItem(.separator())
         for (offset, line) in markdown.components(separatedBy: "\n").enumerated() {
             guard let marker = line.range(of: #"^\s*[-+*] \[ \] "#, options: .regularExpression) else { continue }

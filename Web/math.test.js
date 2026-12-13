@@ -84,7 +84,9 @@ test('math followed immediately by digits round-trips without treating prices as
     { type: 'inlineMath', attrs: { latex: 'x' } },
     { type: 'text', text: '5 and ' },
     { type: 'inlineMath', attrs: { latex: '2+2' } },
-    { type: 'text', text: '10, then $5 and $10' },
+    { type: 'text', text: '10, ' },
+    { type: 'inlineMath', attrs: { latex: '.99' } },
+    { type: 'text', text: '1, then $5 and $10' },
   ] }])
   const original = editor.getJSON()
   const saved = snapshot(editor, [], {})
@@ -92,6 +94,15 @@ test('math followed immediately by digits round-trips without treating prices as
   assert.deepEqual(editor.getJSON(), original)
   loadAnnotatedMarkdown(editor, { text: '$5 and $10' })
   assert.equal(editor.state.doc.firstChild.firstChild.text, '$5 and $10')
+  editor.destroy()
+})
+
+test('decimal price ranges stay literal without blocking decimal equations', () => {
+  const editor = makeEditor()
+  loadAnnotatedMarkdown(editor, { text: 'Prices: $.99–$1.49 or $1.49–$.99.' })
+  assert.equal(editor.state.doc.firstChild.firstChild.text, 'Prices: $.99–$1.49 or $1.49–$.99.')
+  loadAnnotatedMarkdown(editor, { text: '$.99 + 1$' })
+  assert.equal(editor.state.doc.firstChild.firstChild.attrs.latex, '.99 + 1')
   editor.destroy()
 })
 

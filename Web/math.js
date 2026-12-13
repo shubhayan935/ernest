@@ -7,7 +7,8 @@ const inlineFormula = /\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$/
 const inlineInput = /(?<![\\$])\$((?!\s)(?:\\[^\r\n]|[^\\$`\r\n])+?(?<!\s))\$$/
 const inlineEntities = { '&': '&amp;', '$': '&#36;', '`': '&#96;' }
 const inlineCharacters = { '&amp;': '&', '&#36;': '$', '&#96;': '`' }
-const numericLatex = /^(?:\\relax )*\d/
+const numericLatex = /^(?:\\relax )*\.?\d/
+const currencyStart = /^\.?\d/
 
 function encodeInlineLatex(latex) {
   const encoded = latex.replace(/\\.|[&$`]/g, match => inlineEntities[match] ?? match)
@@ -31,7 +32,8 @@ function inlineToken(source, tokens) {
   const previous = tokens.at(-1)
   if (previous?.type === 'text' && previous.raw.endsWith('$')) return
   const match = inlineFormula.exec(source)
-  if (match?.index !== 0 || (/^\d/.test(match[1]) && /\d/.test(source[match[0].length] ?? ''))) return
+  if (match?.index !== 0 ||
+      (currencyStart.test(match[1]) && currencyStart.test(source.slice(match[0].length)))) return
   return { type: 'inlineMath', raw: match[0], latex: decodeInlineLatex(match[1]) }
 }
 

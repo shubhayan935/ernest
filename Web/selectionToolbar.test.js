@@ -188,3 +188,29 @@ test('turning a nested bullet into text leaves its siblings under the same paren
   assert.equal(selectedBlockStyle(editor.state), 'block0')
   editor.destroy()
 })
+
+test('a mixed code conversion preserves existing language attributes and the full selection', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: 'Before\n\n```javascript\nlet x = 1\n```\n\nAfter' })
+  editor.commands.setTextSelection({ from: 2, to: editor.state.doc.content.size - 2 })
+  assert.equal(convertBlockStyle(editor, 'block8', { focus: false }), true)
+  assert.deepEqual(editor.state.doc.content.content.map(node => [node.type.name, node.attrs.language, node.textContent]),
+    [['codeBlock', null, 'Before'], ['codeBlock', 'javascript', 'let x = 1'], ['codeBlock', null, 'After']])
+  const { doc, selection: { from, to } } = editor.state
+  assert.equal(doc.textBetween(from, to, '|'), 'efore|let x = 1|Afte')
+  editor.destroy()
+})
+
+test('a mixed checklist conversion preserves existing checked states', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: '- [x] done\n- [ ] pending\n\nplain' })
+  editor.commands.setTextSelection({ from: 3, to: editor.state.doc.content.size - 1 })
+  assert.equal(convertBlockStyle(editor, 'block4', { focus: false }), true)
+  const items = []
+  editor.state.doc.descendants(node => {
+    if (node.type.name === 'taskItem') items.push([node.attrs.checked, node.textContent])
+  })
+  assert.deepEqual(items, [[true, 'done'], [false, 'pending'], [false, 'plain']])
+  assert.equal(selectedBlockStyle(editor.state), 'block4')
+  editor.destroy()
+})

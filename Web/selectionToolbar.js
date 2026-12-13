@@ -11,9 +11,8 @@ const isListItem = node => ['listItem', 'taskItem'].includes(node.type.name)
 
 export const isMathBlockSelection = selection => selection instanceof NodeSelection && selection.node.type.name === 'mathBlock'
 
-export function selectedBlockStyle({ doc, selection }) {
-  if (isMathBlockSelection(selection)) return 'mathBlock'
-  const styles = new Set()
+function selectedTextBlocks({ doc, selection }) {
+  const blocks = []
   doc.nodesBetween(selection.from, selection.to, (node, pos) => {
     if (!node.isTextblock) return
     const $pos = doc.resolve(pos)
@@ -24,9 +23,15 @@ export function selectedBlockStyle({ doc, selection }) {
       const wrapper = wrapperStyle[$pos.node(depth).type.name]
       if (wrapper) { style = wrapper; break }
     }
-    styles.add(style)
+    blocks.push({ style, from: Math.max(selection.from, pos + 1), to: Math.min(selection.to, pos + node.nodeSize - 1) })
     return false
   })
+  return blocks
+}
+
+export function selectedBlockStyle(state) {
+  if (isMathBlockSelection(state.selection)) return 'mathBlock'
+  const styles = new Set(selectedTextBlocks(state).map(({ style }) => style))
   return styles.size === 1 ? [...styles][0] : null
 }
 
@@ -99,6 +104,32 @@ function liftNestedText(tr) {
   return true
 }
 
+function convertTextBlocks(chain, tr, id) {
+  if (id === 'block8') preserveInlineLatex(tr)
+  const conversion = chain()
+  if (id !== 'block0' || !liftNestedText(tr)) conversion.clearNodes()
+  if (id === 'mathBlock') conversion.command(convertToMath)
+  else if (id !== 'block0') blockCommands[id](conversion)
+  return conversion.run()
+}
+
+function convertMixedStyles(chain, tr, id, blocks) {
+  const bookmark = tr.selection.getBookmark()
+  const ranges = []
+  let range
+  for (const { style, from, to } of blocks) {
+    if (style === id) range = null
+    else if (range) range.to = to
+    else ranges.push(range = { from, to })
+  }
+  for (const { from, to } of ranges.reverse()) {
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(from, 1), tr.mapping.map(to, -1)))
+    if (!convertTextBlocks(chain, tr, id)) return false
+  }
+  tr.setSelection(bookmark.map(tr.mapping).resolve(tr.doc))
+  return true
+}
+
 export function convertBlockStyle(editor, id, { focus = true } = {}) {
   const { selection } = editor.state
   const fromMath = isMathBlockSelection(selection)
@@ -106,12 +137,11 @@ export function convertBlockStyle(editor, id, { focus = true } = {}) {
       !blockStyles.some(([style]) => style === id) || selectedBlockStyle(editor.state) === id) return false
   return editor.commands.command(({ chain, tr }) => {
     if (fromMath) convertFromMath(tr)
-    if (id === 'block8') preserveInlineLatex(tr)
-    const conversion = chain()
-    if (id !== 'block0' || !liftNestedText(tr)) conversion.clearNodes()
-    if (id === 'mathBlock') conversion.command(convertToMath)
-    else if (id !== 'block0') blockCommands[id](conversion)
-    if (!conversion.run()) {
+    const blocks = fromMath ? [] : selectedTextBlocks(tr)
+    const converted = blocks.some(({ style }) => style === id)
+      ? convertMixedStyles(chain, tr, id, blocks)
+      : convertTextBlocks(chain, tr, id)
+    if (!converted) {
       tr.setMeta('preventDispatch', true)
       return false
     }

@@ -171,3 +171,20 @@ test('converting a paragraph to code keeps inline LaTeX even outside the highlig
   assert.equal(editor.state.doc.lastChild.child(1).type.name, 'inlineMath')
   editor.destroy()
 })
+
+test('turning a nested bullet into text leaves its siblings under the same parent item', () => {
+  const editor = createEditor('unused')
+  loadAnnotatedMarkdown(editor, { text: '- parent\n  - first\n  - selected\n  - last\n- next' })
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isText && node.text === 'selected') editor.commands.setTextSelection({ from: pos, to: pos + node.nodeSize })
+  })
+  assert.equal(convertBlockStyle(editor, 'block0', { focus: false }), true)
+  const list = editor.state.doc.firstChild
+  assert.equal(editor.state.doc.childCount, 1)
+  assert.equal(list.childCount, 2)
+  assert.deepEqual(list.firstChild.content.content.map(node => [node.type.name, node.textContent]),
+    [['paragraph', 'parent'], ['bulletList', 'first'], ['paragraph', 'selected'], ['bulletList', 'last']])
+  assert.equal(list.lastChild.textContent, 'next')
+  assert.equal(selectedBlockStyle(editor.state), 'block0')
+  editor.destroy()
+})

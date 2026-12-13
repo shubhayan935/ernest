@@ -1,4 +1,5 @@
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { liftTarget } from '@tiptap/pm/transform'
 import { blockCommands, blocks } from './commands.js'
 
 export const blockStyles = blocks
@@ -6,6 +7,7 @@ export const blockStyles = blocks
   .map(([label, , , id]) => [id, id === 'mathBlock' ? 'Math block' : label])
 
 const wrapperStyle = { bulletList: 'block5', orderedList: 'block6', taskList: 'block4', blockquote: 'block7', callout: 'block9' }
+const isListItem = node => ['listItem', 'taskItem'].includes(node.type.name)
 
 export const isMathBlockSelection = selection => selection instanceof NodeSelection && selection.node.type.name === 'mathBlock'
 
@@ -18,6 +20,7 @@ export function selectedBlockStyle({ doc, selection }) {
     let style = node.type.name === 'heading' ? 'block' + node.attrs.level
       : node.type.name === 'codeBlock' ? 'block8' : 'block0'
     for (let depth = $pos.depth; depth > 0; depth--) {
+      if (isListItem($pos.node(depth)) && $pos.index(depth) > 0) break
       const wrapper = wrapperStyle[$pos.node(depth).type.name]
       if (wrapper) { style = wrapper; break }
     }
@@ -86,6 +89,16 @@ function preserveInlineLatex(tr) {
   }
 }
 
+function liftNestedText(tr) {
+  const { $from, $to } = tr.selection
+  const range = $from.blockRange($to)
+  if (!range || !isListItem(range.parent)) return false
+  const target = liftTarget(range)
+  if (target === null || !isListItem($from.node(target))) return false
+  tr.lift(range, target)
+  return true
+}
+
 export function convertBlockStyle(editor, id, { focus = true } = {}) {
   const { selection } = editor.state
   const fromMath = isMathBlockSelection(selection)
@@ -94,7 +107,8 @@ export function convertBlockStyle(editor, id, { focus = true } = {}) {
   return editor.commands.command(({ chain, tr }) => {
     if (fromMath) convertFromMath(tr)
     if (id === 'block8') preserveInlineLatex(tr)
-    const conversion = chain().clearNodes()
+    const conversion = chain()
+    if (id !== 'block0' || !liftNestedText(tr)) conversion.clearNodes()
     if (id === 'mathBlock') conversion.command(convertToMath)
     else if (id !== 'block0') blockCommands[id](conversion)
     if (!conversion.run()) {

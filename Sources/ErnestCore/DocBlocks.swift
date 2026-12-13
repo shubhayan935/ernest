@@ -196,7 +196,8 @@ public enum DocBlocks {
     static func fence(_ text: String) -> String? {
         guard let marker = text.first, marker == "`" || marker == "~" else { return nil }
         let run = text.prefix { $0 == marker }
-        return run.count >= 3 ? String(run) : nil
+        guard run.count >= 3, marker != "`" || !text[run.endIndex...].contains("`") else { return nil }
+        return String(run)
     }
 
     static func closesFence(_ text: String, _ fence: String) -> Bool {

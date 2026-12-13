@@ -114,17 +114,21 @@ public enum GoogleDocs {
         return monospaceFonts.contains(family.lowercased())
     }
 
+    fileprivate static func backtickFence(for text: String, minimum: Int) -> String {
+        var length = minimum, run = 0
+        for character in text {
+            run = character == "`" ? run + 1 : 0
+            length = max(length, run + 1)
+        }
+        return String(repeating: "`", count: length)
+    }
+
     struct CodeGroup {
         let lastIndex: Int
         let text: String
 
         var markdown: String {
-            var length = 3, run = 0
-            for character in text {
-                run = character == "`" ? run + 1 : 0
-                length = max(length, run + 1)
-            }
-            let fence = String(repeating: "`", count: length)
+            let fence = GoogleDocs.backtickFence(for: text, minimum: 3)
             return fence + "\n" + text.replacingOccurrences(of: "\u{0b}", with: "\n") + "\n" + fence
         }
     }
@@ -380,7 +384,14 @@ private struct Converter {
         guard !core.isEmpty else { return run.text }
         let leading = String(run.text.prefix { $0 == " " || $0 == "\t" })
         let trailing = String(run.text.reversed().prefix { $0 == " " || $0 == "\t" })
-        var text = run.code ? "`" + core.replacingOccurrences(of: "`", with: "'") + "`" : GoogleDocs.escape(core)
+        var text: String
+        if run.code {
+            let fence = GoogleDocs.backtickFence(for: core, minimum: 1)
+            let padding = core.first == "`" || core.last == "`" ? " " : ""
+            text = fence + padding + core + padding + fence
+        } else {
+            text = GoogleDocs.escape(core)
+        }
         if run.strike { text = "~~" + text + "~~" }
         if run.italic { text = "*" + text + "*" }
         if run.bold { text = "**" + text + "**" }

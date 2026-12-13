@@ -71,6 +71,20 @@ private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
     #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
 }
 
+@Test func inlineMonospacePreservesLiteralBackticks() {
+    let target = "https://example.com"
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    var linked = mono
+    linked["link"] = ["url": target]
+    let body = ["content": [
+        ["paragraph": ["elements": [["textRun": ["content": "`npm`\n", "textStyle": linked]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "a``b\n", "textStyle": mono]]]]],
+    ]]
+    let tab = GoogleDocs.parse(["body": body]).tabs[0]
+    #expect(tab.markdown == "[`` `npm` ``](\(target))\n\n```a``b```\n")
+    #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
+}
+
 private func fixture(_ id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/google-docs/\(id).json")

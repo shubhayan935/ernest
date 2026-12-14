@@ -2,6 +2,16 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func truncatedLinkPreviewHTMLKeepsUTF8MetadataBeforeTheCut() {
+    let head = "<meta property='og:title' content='Bäckerei'>"
+    let bytes = Array((head + "🥐").utf8)
+    for partial in 1...3 {
+        let cut = Data(bytes.prefix(head.utf8.count + partial))
+        #expect(LinkPreview.decodeHTML(cut, truncated: true) == head)
+    }
+    #expect(LinkPreview.decodeHTML(Data(bytes), truncated: false) == head + "🥐")
+}
+
 @Test func linkPreviewReadsOpenGraphMetadataFromTheHead() throws {
     let base = try #require(URL(string: "https://example.com/articles/page"))
     let metadata = LinkPreview.metadata(in: """

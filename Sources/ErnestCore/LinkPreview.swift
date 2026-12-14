@@ -32,7 +32,7 @@ public struct LinkPreview: Encodable, Sendable {
             }
             guard ["text/html", "application/xhtml+xml"].contains(response.mimeType ?? ""),
                   let base = response.url else { return nil }
-            let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? ""
+            let html = decodeHTML(data, truncated: data.count == htmlLimit)
             let (title, imageURL) = metadata(in: html, base: base)
             guard let imageURL else { return nil }
             let (imageData, imageResponse) = try await download(imageURL)
@@ -47,6 +47,24 @@ public struct LinkPreview: Encodable, Sendable {
             url.host?.isEmpty == false && url.user == nil && url.password == nil
     }
 
+    private static let htmlLimit = 256 * 1024
+
+    static func decodeHTML(_ data: Data, truncated: Bool) -> String {
+        if let html = String(data: data, encoding: .utf8) { return html }
+        if truncated, let start = data.suffix(3).lastIndex(where: { $0 & 0xc0 != 0x80 }) {
+            let byte = data[start]
+            let length = switch byte {
+            case 0xc2...0xdf: 2
+            case 0xe0...0xef: 3
+            case 0xf0...0xf4: 4
+            default: 0
+            }
+            if data.endIndex - start < length,
+               let html = String(data: data.prefix(upTo: start), encoding: .utf8) { return html }
+        }
+        return String(data: data, encoding: .windowsCP1252) ?? ""
+    }
+
     private static func download(_ url: URL) async throws -> (Data, HTTPURLResponse) {
         let (bytes, response) = try await session.bytes(from: url)
         defer { bytes.task.cancel() }
@@ -54,7 +72,7 @@ public struct LinkPreview: Encodable, Sendable {
             throw URLError(.badServerResponse)
         }
         let isImage = http.mimeType?.hasPrefix("image/") == true
-        let limit = isImage ? 4 * 1024 * 1024 : 256 * 1024
+        let limit = isImage ? 4 * 1024 * 1024 : htmlLimit
         if isImage && http.expectedContentLength > limit { throw URLError(.dataLengthExceedsMaximum) }
         var data = Data()
         for try await byte in bytes {

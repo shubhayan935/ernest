@@ -7,7 +7,7 @@ import { handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkCl
 function click(href, modifiers = {}, dragged = false, thread, commentPaneOpen = true, { detail = 1, redraw = false } = {}) {
   const target = { closest: selector => selector === '[data-thread]'
     ? (thread ? { dataset: { thread } } : null)
-    : (href === null ? null : { getAttribute: () => href }) }
+    : (selector === 'a[href]' && href !== null ? { getAttribute: () => href } : null) }
   const event = { target, button: 0, detail, ...modifiers, preventDefault() { this.defaultPrevented = true } }
   const opened = []
   const followLink = event => handleEditorLinkClick(event, commentPaneOpen, id => opened.push(['page', id]), url => opened.push(['url', url]))
@@ -82,7 +82,7 @@ test('inline math linked by the editor opens its link instead of entering math e
   const target = { closest: selector => selector === 'a[href]' ? anchor : selector === '.math-inline .math-formula' ? target : null }
   const opened = []
   for (const altKey of [false, true]) {
-    const event = { target, button: 0, altKey,
+    const event = { target, button: 0, detail: 1, altKey,
       preventDefault() { this.defaultPrevented = true },
       stopPropagation() { this.propagationStopped = true },
     }
@@ -90,5 +90,14 @@ test('inline math linked by the editor opens its link instead of entering math e
     assert.equal(Boolean(event.defaultPrevented), !altKey)
     assert.equal(Boolean(event.propagationStopped), !altKey)
   }
+  const keyboardClick = { target, button: 0, detail: 0,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { assert.fail('keyboard activation must reach the math button') },
+  }
+  const followKeyboardLink = () => assert.fail('keyboard activation must not follow the link')
+  handleInlineMathLinkClick(keyboardClick, followKeyboardLink)
+  assert.equal(Boolean(keyboardClick.defaultPrevented), false)
+  assert.equal(handleEditorLinkDOMClick(keyboardClick, followKeyboardLink), true)
+  assert.equal(keyboardClick.defaultPrevented, true)
   assert.deepEqual(opened, ['Next page.md'])
 })

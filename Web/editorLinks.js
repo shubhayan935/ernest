@@ -32,13 +32,17 @@ export function handleEditorLinkClick(event, commentPaneOpen, openPage, openURL)
 
 export function handleEditorLinkDOMClick(event, followLink) {
   if (event.defaultPrevented || !anchorAt(event.target)) return false
-  if (event.detail === 0) followLink(event)
+  if (event.detail === 0 && !inlineMathFormulaAt(event.target)) followLink(event)
   event.preventDefault()
   return true
 }
 
+function inlineMathFormulaAt(target) {
+  return target?.closest?.('.math-inline .math-formula')
+}
+
 export function handleInlineMathLinkClick(event, followLink) {
-  if (!event.target?.closest?.('.math-inline .math-formula') || !followLink(event)) return
+  if (!(event.detail > 0) || !inlineMathFormulaAt(event.target) || !followLink(event)) return
   event.preventDefault()
   event.stopPropagation()
 }

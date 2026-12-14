@@ -6,7 +6,7 @@ import { DOMSerializer } from '@tiptap/pm/model'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { markdownExtensions } from './markdown.js'
 import { HighlightedCodeBlock } from './codeBlock.js'
-import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
+import { annotationExtensions, canAnchorComment, commentAtCaret, commentDraftAnchor, loadAnnotatedMarkdown } from './annotations.js'
 import { mapCommentRange, snapshot } from './model.js'
 
 test('the editor preserves longer fences when saving code containing backticks', () => {
@@ -82,6 +82,8 @@ test('comments require text in the selection, not just an inline equation', () =
   })
   assert.equal(canAnchorComment(editor, { from: 1, to: 2 }), false)
   assert.equal(canAnchorComment(editor, { from: 1, to: 8 }), true)
+  assert.equal(commentDraftAnchor(editor, { from: 1, to: 8 }), 2)
+  assert.equal(commentDraftAnchor(editor, { from: 3, to: 8 }), 3)
   editor.destroy()
 })
 
@@ -104,11 +106,14 @@ test('only the comment containing the text caret gets shadow decorations', () =>
     return plugin.props.decorations(state).find().map(({ from, to }) => [from, to])
   }
   assert.deepEqual(shadowRanges(3), [[1, 3], [3, 6]])
+  assert.equal(commentAtCaret(state)?.attrs.thread, 'alpha')
   assert.deepEqual(shadowRanges(14), [[12, 17]])
+  assert.equal(commentAtCaret(state)?.attrs.thread, 'gamma')
   assert.deepEqual(shadowRanges(9), [])
   assert.deepEqual(shadowRanges(6), [])
   assert.deepEqual(shadowRanges(12), [])
   assert.deepEqual(shadowRanges(2, 4), [])
+  assert.equal(commentAtCaret(state), undefined)
   assert.deepEqual(shadowRanges(2), [[1, 3], [3, 6]])
   state = state.apply(state.tr.insertText('x'))
   assert.deepEqual(plugin.props.decorations(state).find().map(({ from, to }) => [from, to]), [[1, 4], [4, 7]])

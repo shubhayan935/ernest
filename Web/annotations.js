@@ -4,7 +4,7 @@ import { TextStyle, Color } from '@tiptap/extension-text-style'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
-function commentAtCaret(state, type) {
+export function commentAtCaret(state, type = state.schema.marks.comment) {
   const cursor = state.selection instanceof TextSelection && state.selection.$cursor
   return cursor ? type.isInSet(cursor.marks()) : undefined
 }
@@ -57,21 +57,26 @@ const ErnestTextStyle = TextStyle.extend({ renderMarkdown: (node, h) => h.render
 
 export const annotationExtensions = [ErnestHighlight.configure({ multicolor: true }), ErnestTextStyle, Color, Comment]
 
-export function canAnchorComment(editor, range) {
-  if (!range) return false
+export function commentDraftAnchor(editor, range) {
+  if (!range) return null
   const { from, to } = range
   const { doc, schema } = editor.state
-  if (from < 0 || from >= to || to > doc.content.size) return false
+  if (from < 0 || from >= to || to > doc.content.size) return null
   const mark = schema.marks.comment
-  let canAnchor = false
-  doc.nodesBetween(from, to, (node, _pos, parent) => {
-    if (canAnchor) return false
-    if (node.isText && parent.type.allowsMarkType(mark)) {
-      canAnchor = !!mark.isInSet(node.marks) || !node.marks.some(other => other.type.excludes(mark))
+  let anchor = null
+  doc.nodesBetween(from, to, (node, pos, parent) => {
+    if (anchor !== null) return false
+    if (node.isText && parent.type.allowsMarkType(mark) &&
+        (mark.isInSet(node.marks) || !node.marks.some(other => other.type.excludes(mark)))) {
+      anchor = Math.max(from, pos)
     }
-    return !canAnchor
+    return anchor === null
   })
-  return canAnchor
+  return anchor
+}
+
+export function canAnchorComment(editor, range) {
+  return commentDraftAnchor(editor, range) !== null
 }
 
 export function loadAnnotatedMarkdown(editor, { text, marks = [] }) {

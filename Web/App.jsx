@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
-import { canAnchorComment } from './annotations'
+import { canAnchorComment, commentAtCaret, commentDraftAnchor } from './annotations'
 import { blockElements, installBlockDrag } from './blockDrag'
+import { commentNavigationShortcut } from './commentKeys'
+import { observeCommentLayout } from './commentLayout'
 import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
@@ -60,7 +62,9 @@ function App() {
   const [comments, setComments] = useState([])
   const [commentRange, setCommentRange] = useState(null)
   const [showComments, setShowComments] = useState(true)
-  const [selectedComment, selectComment] = useState(null)
+  const [commentTarget, setCommentTarget] = useState(null)
+  const selectedComment = commentTarget?.id
+  const [caretComment, setCaretComment] = useState(null)
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState({ state: 'idle' })
   const [dismissedUpdate, dismissUpdate] = useState()
@@ -106,25 +110,20 @@ function App() {
   const imageInput = useRef(null)
   const scroller = useRef(null)
   const pageArea = useRef(null)
+  const article = useRef(null)
+  const commentsLane = useRef(null)
+  const draftInput = useRef(null)
   const writing = useRef(null)
   const tabStrip = useRef(null)
   const tabPositions = useRef(null)
   const tabDrag = useRef(null)
   const pageDrag = useRef(null)
   const appRoot = useRef(null)
-  const updateAnchor = useRef(null)
   const tooltip = useRef(null)
 
+  function selectComment(id, focusTarget = false) { setCommentTarget(id ? { id, focusTarget } : null) }
+
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
-  useLayoutEffect(() => {
-    const anchor = updateAnchor.current
-    const root = appRoot.current
-    const observer = new ResizeObserver(([entry]) => {
-      root.style.setProperty('--update-toast-height', entry.contentRect.height + 'px')
-    })
-    observer.observe(anchor)
-    return () => observer.disconnect()
-  }, [])
   useEffect(() => {
     let received = false
     const receive = e => {
@@ -183,7 +182,11 @@ function App() {
       },
       handleClick(_view, _pos, event) {
         const mark = event.target.closest('[data-thread]')
-        if (mark) { selectComment(mark.dataset.thread); setShowComments(true); return true }
+        if (mark) {
+          selectComment(mark.dataset.thread, 'marker')
+          setShowComments(true)
+          return true
+        }
         const anchor = event.target.closest('a[href]')
         if (anchor && event.metaKey) {
           const href = anchor.getAttribute('href')
@@ -194,7 +197,8 @@ function App() {
         return false
       },
     },
-    onTransaction({ transaction, appendedTransactions }) {
+    onTransaction({ editor, transaction, appendedTransactions }) {
+      setCaretComment(commentAtCaret(editor.state)?.attrs.thread ?? null)
       if (!state.current.loading && (transaction.docChanged || appendedTransactions.some(tr => tr.docChanged))) {
         setCommentRange(range => mapCommentRange(range, [transaction, ...appendedTransactions]))
       }
@@ -218,7 +222,7 @@ function App() {
     return observeSelectionToolbar(editor.view, selectionToolbar.current, [
       scroller.current, pageArea.current, writing.current,
     ])
-  }, [editor, toolbarSelection, sidebar, commentPaneOpen, focus])
+  }, [editor, toolbarSelection, sidebar, focus])
 
   useEffect(() => {
     const dom = editor?.view.dom
@@ -814,7 +818,7 @@ function App() {
       case 'nextComment': case 'previousComment': {
         const list = comments.filter(item => !item.resolved)
         const i = list.findIndex(item => item.id === selectedComment)
-        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null)
+        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null, 'thread')
         setShowComments(true)
         break
       }
@@ -861,9 +865,7 @@ function App() {
       event.key === 'Enter' ? event.shiftKey ? 'resolveComment' : 'checkItem'
         : event.shiftKey && event.key === 'ArrowUp' ? 'moveUp'
         : event.shiftKey && event.key === 'ArrowDown' ? 'moveDown'
-        : event.altKey && event.key === 'ArrowUp' ? 'previousComment'
-        : event.altKey && event.key === 'ArrowDown' ? 'nextComment'
-        : null
+        : commentNavigationShortcut(event)
     ) : null
     if (shortcut) { event.preventDefault(); doRun(shortcut); return true }
     if (event.key === 'Tab' && editor.isActive('taskItem')) {
@@ -1001,19 +1003,34 @@ function App() {
   useEffect(() => {
     document.querySelector('.palette-row.selected, .slash-row.selected')?.scrollIntoView({ block: 'nearest' })
   }, [chosen, slashChosen])
-  useEffect(() => {
-    if (!commentPaneOpen) return
-    const target = composingComment ? scroller.current?.querySelector('.comment-draft')
-      : selectedComment && document.getElementById('comment-' + selectedComment)
-    if (!target) return
-    const slot = target.closest('.comments-slot')
-    const layout = slot?.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows')
-    let cancelled = false
-    const reveal = () => { if (!cancelled) target.scrollIntoView({ block: 'nearest' }) }
-    if (layout) layout.finished.then(reveal, reveal)
-    else reveal()
-    return () => { cancelled = true }
-  }, [active, commentPaneOpen, composingComment, selectedComment])
+  const draftAnchor = composingComment && editor ? commentDraftAnchor(editor, commentRange) : null
+  const draftPosition = composingComment ? draftAnchor ?? commentRange?.from ?? null : null
+  useLayoutEffect(() => {
+    if (!editor || !hasCommentPane) return
+    return observeCommentLayout(editor, scroller.current, article.current, commentsLane.current, draftPosition)
+  }, [editor, active, hasCommentPane, comments, composingComment, draftPosition, fontSize, width, focus])
+  useLayoutEffect(() => {
+    if (!composingComment) return
+    const input = draftInput.current
+    const card = input?.closest('.comment-draft')
+    if (commentsLane.current?.dataset.mode === 'markers') {
+      card?.parentElement.querySelector('.comment-marker')?.focus({ preventScroll: true })
+    }
+    input?.focus({ preventScroll: true })
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [composingComment])
+  useLayoutEffect(() => {
+    if (!commentTarget || commentsLane.current?.inert) return
+    const card = document.getElementById('comment-' + commentTarget.id)
+    const entry = card?.parentElement
+    if (commentTarget.focusTarget && commentsLane.current?.dataset.mode === 'markers') {
+      entry?.querySelector('.comment-marker')?.focus({ preventScroll: true })
+    } else if (commentTarget.focusTarget === 'thread' && commentsLane.current?.contains(document.activeElement)) {
+      card?.focus({ preventScroll: true })
+    }
+    const target = card?.offsetHeight ? card : entry
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [commentTarget])
 
   function resultAction(result, newTab = false) {
     if (!result) return
@@ -1161,7 +1178,7 @@ function App() {
 
   const openSidebar = !focus && (sidebar || peek)
   const breadcrumb = pageBreadcrumbs(active, title)
-  const commentAnchored = composingComment && canAnchorComment(editor, commentRange)
+  const commentAnchored = draftAnchor !== null
   const hint = splitSearch(query).hint
   const updateKey = update.state === 'available' ? update.build : update.state
   const delayed = dismissedUpdate === updateKey
@@ -1259,7 +1276,7 @@ function App() {
         if (docLink && !importing) setDocLink(null)
       }}>
         <div className="page-area" ref={pageArea} data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
-          <article>
+          <article ref={article}>
             {!focus && breadcrumb.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumbs">
               {breadcrumb.map((item, i) => <span className="breadcrumb-item" key={item.id}>
                 {i > 0 && <span aria-hidden="true">{' / '}</span>}
@@ -1275,20 +1292,24 @@ function App() {
             />
             <EditorContent editor={editor} className="writing" ref={writing} />
           </article>
-          {hasCommentPane && <div className="comments-slot" inert={!commentPaneOpen}>
-            <div className="comments-clip">
-              <aside className="comments-pane" aria-label="Comments">
-                <div className="comments-heading">Comments</div>
-                {comments.map(item => <CommentCard key={item.id} item={item} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
-                {composingComment && <div className="comment-card comment-draft">
-                  <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
-                  <CommentInput autoFocus label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
-                  {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
-                  <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
-                </div>}
-              </aside>
-            </div>
-          </div>}
+          {hasCommentPane && <aside className="comments-slot" ref={commentsLane} inert={!commentPaneOpen} aria-label="Comments"
+            onKeyDown={event => {
+              const action = commentNavigationShortcut(event)
+              if (action && !event.defaultPrevented) { event.preventDefault(); doRun(action) }
+            }}>
+            {comments.map(item => <CommentCard key={item.id} item={item} atCaret={item.id === caretComment}
+              select={() => { if (item.id !== selectedComment) selectComment(item.id) }}
+              update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+            {composingComment && <div className="comment-entry" data-draft>
+              <CommentMarker label="Open comment draft" controls="comment-draft" />
+              <div className="comment-card comment-draft" id="comment-draft" onMouseDown={focusCommentControl}>
+                <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
+                <CommentInput inputRef={draftInput} label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
+                {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
+                <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+              </div>
+            </div>}
+          </aside>}
         </div>
       </main>
       {!focus && <footer className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}{wordCount > 0 && ' · ' + Math.max(1, Math.ceil(wordCount / 220)) + ' min read'}</footer>}
@@ -1303,7 +1324,7 @@ function App() {
       onPointerLeave={() => { if (!importing) docLinkTimer.current = setTimeout(() => setDocLink(null), 280) }}
       onMouseDown={event => event.preventDefault()} onClick={() => importGoogleDoc(docLink.href, true).catch(() => {})}>
       <GoogleDocsLogo size={14} />{importing === docLink.href && <span>Importing…</span>}</button>}
-    <div className="update-anchor" ref={updateAnchor}>
+    <div className="update-anchor">
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
         dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />
     </div>
@@ -1473,7 +1494,7 @@ function ContextMenu({ menu, dismiss }) {
       }}>{item.label}</button> : <div key={i} role="separator" />)}
   </div>
 }
-function CommentInput({ label, placeholder, value, change, post, autoFocus, inputRef, singleLine = true }) {
+function CommentInput({ label, placeholder, value, change, post, inputRef, singleLine = true }) {
   const localInput = useRef(null)
   const input = inputRef ?? localInput
   const pasteCaret = useRef(null)
@@ -1484,7 +1505,7 @@ function CommentInput({ label, placeholder, value, change, post, autoFocus, inpu
   }, [input, value])
   return <div className="comment-input">
     <div aria-hidden="true">{value + ' '}</div>
-    <textarea ref={input} autoFocus={autoFocus} aria-label={label} placeholder={placeholder} rows={1}
+    <textarea ref={input} aria-label={label} placeholder={placeholder} rows={1}
       value={value} onChange={event => change(singleLine ? singleLineNote(event.target.value) : event.target.value)}
       onPaste={singleLine ? event => pasteSingleLineNote(event, value, (next, caret) => {
         if (next === value) input.current.setSelectionRange(caret, caret)
@@ -1496,7 +1517,20 @@ function CommentInput({ label, placeholder, value, change, post, autoFocus, inpu
       onKeyDown={event => noteKey(event, post, { singleLine })} />
   </div>
 }
-function CommentCard({ item, update }) {
+function CommentMarker({ label, controls }) {
+  return <button type="button" className="comment-marker" aria-label={label} aria-controls={controls}
+    onClick={event => event.currentTarget.focus({ preventScroll: true })}>
+    <Icon name="comment" size={14} />
+  </button>
+}
+function focusCommentControl(event) {
+  const control = event.target.closest('button, summary')
+  if (control) {
+    event.preventDefault()
+    control.focus({ preventScroll: true })
+  }
+}
+function CommentCard({ item, atCaret, update, select }) {
   const [reply, setReply] = useState('')
   function post() {
     if (!reply.trim()) return
@@ -1507,19 +1541,26 @@ function CommentCard({ item, update }) {
     <div className="comment-text">{item.text}</div>
     {item.replies.map((text, i) => <div className="comment-reply" key={i}>{text}</div>)}
   </>
-  return <div className="comment-card" id={'comment-' + item.id}>
-    {item.resolved ? <details>
-      <summary><Icon name="check" size={14} /><span>{item.text}</span><small>Resolved</small><Icon name="arrow" size={12} /></summary>
-      {body}
-      <div className="panel-foot"><button className="comment-post" onClick={() => update({ resolved: false })}>Reopen</button></div>
-    </details> : <>
-      <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
-      {body}
-      <form onSubmit={e => { e.preventDefault(); post() }}>
-        <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
-        <button aria-label="Post reply">↵</button>
-      </form>
-    </>}
+  const id = 'comment-' + item.id
+  return <div className="comment-entry" data-thread={item.id} data-at-caret={atCaret || undefined} onFocus={select}>
+    <CommentMarker label={'Open comment: ' + item.text} controls={id} />
+    <div className="comment-card" id={id} tabIndex={-1} onMouseDown={focusCommentControl}
+      onClick={event => {
+        if (!event.target.closest('button, textarea, summary')) event.currentTarget.focus({ preventScroll: true })
+      }}>
+      {item.resolved ? <details>
+        <summary><Icon name="check" size={14} /><span>{item.text}</span><small>Resolved</small><Icon name="arrow" size={12} /></summary>
+        {body}
+        <div className="panel-foot"><button className="comment-post" onClick={() => update({ resolved: false })}>Reopen</button></div>
+      </details> : <>
+        <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
+        {body}
+        <form onSubmit={e => { e.preventDefault(); post() }}>
+          <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
+          <button aria-label="Post reply">↵</button>
+        </form>
+      </>}
+    </div>
   </div>
 }
 

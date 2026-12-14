@@ -165,7 +165,7 @@ function App() {
       attributes: { spellcheck: 'true', 'aria-label': 'Page body' },
       handleDOMEvents: {
         click(view, event) {
-          return handleEditorLinkClick(view, event,
+          return handleEditorLinkClick(view, event, app.current.commentPaneOpen,
             id => app.current.open(id).catch(() => {}),
             href => app.current.send('openURL', { text: href }).catch(() => {}))
         },
@@ -192,7 +192,8 @@ function App() {
         return true
       },
       handleClick(_view, _pos, event) {
-        if (event.metaKey && !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return true
+        if ((event.metaKey || !app.current.commentPaneOpen) &&
+          !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return event.metaKey
         const thread = editorCommentThread(event.target)
         if (thread) { selectComment(thread, 'marker'); setShowComments(true); return true }
         return false
@@ -995,7 +996,7 @@ function App() {
     return false
   }
 
-  app.current = { beforeEdit, edit, inspect, editorKey, addImage, send, open }
+  app.current = { beforeEdit, edit, inspect, editorKey, addImage, send, open, commentPaneOpen }
   const callbacks = useRef({})
   callbacks.current = { doRun, reloadFromDisk, flushForQuit }
   useEffect(() => {

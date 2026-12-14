@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleEditorLinkClick } from './editorLinks.js'
 
-function click(href, modifiers = {}, empty = true, thread) {
+function click(href, modifiers = {}, empty = true, thread, commentPaneOpen = true) {
   const target = { closest: selector => selector === '[data-thread]'
     ? (thread ? { dataset: { thread } } : null)
     : (href === null ? null : { getAttribute: () => href }) }
   const event = { target, button: 0, ...modifiers, preventDefault() { this.defaultPrevented = true } }
   const view = { state: { selection: { empty } } }
   const opened = []
-  handleEditorLinkClick(view, event, id => opened.push(['page', id]), url => opened.push(['url', url]))
+  handleEditorLinkClick(view, event, commentPaneOpen, id => opened.push(['page', id]), url => opened.push(['url', url]))
   return { opened, prevented: Boolean(event.defaultPrevented) }
 }
 
@@ -36,6 +36,12 @@ test('plain clicks defer to comment threads on linked text, but Command-click fo
   const href = 'https://example.com'
   assert.deepEqual(click(href, {}, true, 'thread-1'), { opened: [], prevented: true })
   assert.deepEqual(click(href, { metaKey: true }, true, 'thread-1'), { opened: [['url', href]], prevented: true })
+})
+
+test('plain clicks follow commented links when the comments pane is hidden', () => {
+  assert.deepEqual(click('ernest://page/Next%20page.md', {}, true, 'thread-1', false), {
+    opened: [['page', 'Next page.md']], prevented: true,
+  })
 })
 
 test('editor selection and editing modifier clicks never follow links', () => {

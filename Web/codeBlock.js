@@ -27,6 +27,14 @@ const autoLanguage = ['', 'Auto-detect']
 const languageOptions = [autoLanguage, ...languages]
 
 export const HighlightedCodeBlock = CodeBlockLowlight.extend({
+  renderMarkdown(node, h) {
+    const body = node.content ? h.renderChildren(node.content) : ''
+    let length = 3
+    for (const run of body.matchAll(/`+/g)) length = Math.max(length, run[0].length + 1)
+    const fence = '`'.repeat(length)
+    return fence + (node.attrs?.language || '') + '\n' + body + '\n' + fence
+  },
+
   addNodeView() {
     const { languageClassPrefix } = this.options
     return ({ node, editor, getPos }) => {

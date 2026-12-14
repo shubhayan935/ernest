@@ -106,11 +106,11 @@ public enum DocBlocks {
             if let fence = fence(text) {
                 var body: [String] = []
                 i += 1
-                while i < lines.endIndex, !trimmed(i).hasPrefix(fence) { body.append(lines[i]); i += 1 }
+                while i < lines.endIndex, !closesFence(trimmed(i), fence) { body.append(lines[i]); i += 1 }
                 i += 1
                 let code = body.joined(separator: "\u{0b}")
                 if !code.trimmingCharacters(in: .whitespaces).isEmpty {
-                    blocks.append(.paragraph(heading: 0, quote: false, spans: normalize([DocSpan(code, code: true)])))
+                    blocks.append(.paragraph(heading: 0, quote: false, spans: [DocSpan(code, code: true)]))
                 }
                 continue
             }
@@ -193,10 +193,15 @@ public enum DocBlocks {
         return blocks
     }
 
-    private static func fence(_ text: String) -> String? {
-        if text.hasPrefix("```") { return "```" }
-        if text.hasPrefix("~~~") { return "~~~" }
-        return nil
+    static func fence(_ text: String) -> String? {
+        guard let marker = text.first, marker == "`" || marker == "~" else { return nil }
+        let run = text.prefix { $0 == marker }
+        guard run.count >= 3, marker != "`" || !text[run.endIndex...].contains("`") else { return nil }
+        return String(run)
+    }
+
+    static func closesFence(_ text: String, _ fence: String) -> Bool {
+        text.hasPrefix(fence) && text.allSatisfy { $0 == fence.first }
     }
 
     private static func isRule(_ text: String) -> Bool {
@@ -395,8 +400,16 @@ public enum DocBlocks {
         let lists = tab["lists"] as? [String: Any] ?? [:]
         let objects = tab["inlineObjects"] as? [String: Any] ?? [:]
         let content = (tab["body"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-        return content.compactMap { element -> DocElement? in
+        let codeGroups = GoogleDocs.codeGroups(content)
+        var codeEnd = -1
+        return content.enumerated().compactMap { index, element -> DocElement? in
+            guard index > codeEnd else { return nil }
             let start = element["startIndex"] as? Int ?? 0, end = element["endIndex"] as? Int ?? 0
+            if let group = codeGroups[index] {
+                codeEnd = group.lastIndex
+                let block = DocBlock.paragraph(heading: 0, quote: false, spans: [DocSpan(group.text, code: true)])
+                return DocElement(block: block, start: start, end: content[codeEnd]["endIndex"] as? Int ?? 0, isTable: false)
+            }
             if let paragraph = element["paragraph"] as? [String: Any] {
                 return DocElement(block: block(paragraph, lists: lists, objects: objects, link: link), start: start, end: end, isTable: false)
             }
@@ -422,6 +435,10 @@ public enum DocBlocks {
         elements(tab, link: link).compactMap(\.block)
     }
 
+    public static func matchesSyncedSignature(_ signature: String, in tab: [String: Any]) -> Bool {
+        Self.signature(blocks(tab)) == signature
+    }
+
     private static func block(_ paragraph: [String: Any], lists: [String: Any], objects: [String: Any],
                               link: (String) -> String?) -> DocBlock? {
         let elements = paragraph["elements"] as? [[String: Any]] ?? []
@@ -435,15 +452,7 @@ public enum DocBlocks {
         }
         if spans.isEmpty { return image.map(DocBlock.image) }
         if spans.count == 1, spans[0].text == ruleText, !spans[0].sameStyle(DocSpan("", link: "x")) { return .rule }
-        let heading: Int = switch style["namedStyleType"] as? String ?? "" {
-        case "TITLE", "HEADING_1": 1
-        case "HEADING_2": 2
-        case "HEADING_3": 3
-        case "HEADING_4": 4
-        case "HEADING_5": 5
-        case "HEADING_6": 6
-        default: 0
-        }
+        let heading = GoogleDocs.headingLevel(style)
         let indent = ((style["indentStart"] as? [String: Any])?["magnitude"] as? Double) ?? 0
         return .paragraph(heading: heading, quote: heading == 0 && indent > 0, spans: spans)
     }
@@ -453,12 +462,11 @@ public enum DocBlocks {
         for element in paragraph["elements"] as? [[String: Any]] ?? [] {
             if let run = element["textRun"] as? [String: Any] {
                 let style = run["textStyle"] as? [String: Any] ?? [:]
-                let family = ((style["weightedFontFamily"] as? [String: Any])?["fontFamily"] as? String ?? "").lowercased()
                 var span = DocSpan((run["content"] as? String ?? "").replacingOccurrences(of: "\n", with: ""))
                 span.bold = style["bold"] as? Bool ?? false
                 span.italic = style["italic"] as? Bool ?? false
                 span.strike = style["strikethrough"] as? Bool ?? false
-                span.code = GoogleDocs.monospaceFonts.contains(family)
+                span.code = GoogleDocs.isMonospace(style)
                 if let value = style["link"] as? [String: Any] {
                     if let url = value["url"] as? String { span.link = link(url) }
                     else if let tab = value["tabId"] as? String { span.link = "tab:" + tab }

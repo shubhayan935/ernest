@@ -9,6 +9,19 @@ import { HighlightedCodeBlock } from './codeBlock.js'
 import { annotationExtensions, canAnchorComment, loadAnnotatedMarkdown } from './annotations.js'
 import { mapCommentRange, snapshot } from './model.js'
 
+test('the editor preserves longer fences when saving code containing backticks', () => {
+  const markdown = '````text\n  one\n```\n  two\n````'
+  const editor = new Editor({
+    element: null,
+    extensions: markdownExtensions,
+    content: markdown,
+    contentType: 'markdown',
+  })
+  assert.equal(editor.getJSON().content[0].content[0].text, '  one\n```\n  two')
+  assert.equal(editor.getMarkdown().trimEnd(), markdown)
+  editor.destroy()
+})
+
 test('the editor clipboard serializer preserves link and image titles', () => {
   const editor = new Editor({
     element: null,

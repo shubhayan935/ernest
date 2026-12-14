@@ -77,17 +77,113 @@ public enum GoogleDocs {
     }
 
     public static func linkTargets(in markdown: String) -> [String] {
-        markdown.matches(of: /\]\(([^)\s]+)\)/).map { String($0.1) }
+        var targets: [String] = []
+        _ = mapOutsideCodeFences(markdown) { line in
+            targets += line.matches(of: /\]\(([^)\s]+)\)/).map { String($0.1) }
+            return line
+        }
+        return targets
     }
 
     public static func resolve(_ markdown: String, link: (String) -> String?) -> String {
-        markdown.replacing(/\]\(([^)\s]+)\)/) { match in
-            "](" + (link(String(match.1)) ?? String(match.1)) + ")"
+        mapOutsideCodeFences(markdown) { line in
+            line.replacing(/\]\(([^)\s]+)\)/) { match in
+                "](" + (link(String(match.1)) ?? String(match.1)) + ")"
+            }
         }
+    }
+
+    private static func mapOutsideCodeFences(_ markdown: String, _ transform: (String) -> String) -> String {
+        var fence: String?
+        return markdown.components(separatedBy: "\n").map { line in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if DocBlocks.closesFence(text, open) { fence = nil }
+                return line
+            }
+            fence = DocBlocks.fence(text)
+            return fence == nil ? transform(line) : line
+        }.joined(separator: "\n")
     }
 
     static let monospaceFonts: Set<String> = ["courier new", "consolas", "roboto mono", "source code pro", "inconsolata", "menlo", "monaco", "courier", "ubuntu mono", "fira code", "jetbrains mono"]
     static let orderedGlyphs: Set<String> = ["DECIMAL", "ZERO_DECIMAL", "UPPER_ALPHA", "ALPHA", "UPPER_ROMAN", "ROMAN"]
+
+    static func isMonospace(_ style: [String: Any]) -> Bool {
+        let family = (style["weightedFontFamily"] as? [String: Any])?["fontFamily"] as? String ?? ""
+        return monospaceFonts.contains(family.lowercased())
+    }
+
+    fileprivate static func backtickFence(for text: String, minimum: Int) -> String {
+        var length = minimum, run = 0
+        for character in text {
+            run = character == "`" ? run + 1 : 0
+            length = max(length, run + 1)
+        }
+        return String(repeating: "`", count: length)
+    }
+
+    struct CodeGroup {
+        let lastIndex: Int
+        let text: String
+
+        var markdown: String {
+            let fence = GoogleDocs.backtickFence(for: text, minimum: 3)
+            return fence + "\n" + text.replacingOccurrences(of: "\u{0b}", with: "\n") + "\n" + fence
+        }
+    }
+
+    static func codeGroups(_ content: [[String: Any]]) -> [Int: CodeGroup] {
+        var groups: [Int: CodeGroup] = [:]
+        var lines: [String] = []
+        func flush(at end: Int) {
+            if lines.count > 1 || lines.first?.contains("\u{0b}") == true {
+                groups[end - lines.count] = CodeGroup(lastIndex: end - 1, text: lines.joined(separator: "\u{0b}"))
+            }
+            lines.removeAll(keepingCapacity: true)
+        }
+        for (index, element) in content.enumerated() {
+            if let paragraph = element["paragraph"] as? [String: Any], let text = monospaceText(paragraph) {
+                lines.append(text)
+            } else {
+                flush(at: index)
+            }
+        }
+        flush(at: content.count)
+        return groups
+    }
+
+    private static func monospaceText(_ paragraph: [String: Any]) -> String? {
+        let paragraphStyle = paragraph["paragraphStyle"] as? [String: Any] ?? [:]
+        guard paragraph["bullet"] == nil, headingLevel(paragraphStyle) == 0,
+              let elements = paragraph["elements"] as? [[String: Any]] else { return nil }
+        var text = "", hasMonospace = false
+        for element in elements {
+            guard let run = element["textRun"] as? [String: Any], let content = run["content"] as? String else { return nil }
+            let style = run["textStyle"] as? [String: Any] ?? [:]
+            let line = content.replacingOccurrences(of: "\n", with: "")
+            if !line.isEmpty, style["link"] != nil { return nil }
+            if isMonospace(style) {
+                hasMonospace = hasMonospace || !content.isEmpty
+            } else if !line.isEmpty {
+                return nil
+            }
+            text += line
+        }
+        return hasMonospace ? text : nil
+    }
+
+    static func headingLevel(_ style: [String: Any]) -> Int {
+        switch style["namedStyleType"] as? String ?? "" {
+        case "TITLE", "HEADING_1": 1
+        case "HEADING_2": 2
+        case "HEADING_3": 3
+        case "HEADING_4": 4
+        case "HEADING_5": 5
+        case "HEADING_6": 6
+        default: 0
+        }
+    }
 
     static func isOrdered(_ lists: [String: Any], _ id: String, _ level: Int) -> Bool {
         let levels = ((lists[id] as? [String: Any])?["listProperties"] as? [String: Any])?["nestingLevels"] as? [[String: Any]] ?? []
@@ -144,7 +240,15 @@ private struct Converter {
             widths = []
             currentList = nil
         }
-        for element in content {
+        let codeGroups = GoogleDocs.codeGroups(content)
+        var codeEnd = -1
+        for (index, element) in content.enumerated() where index > codeEnd {
+            if let group = codeGroups[index] {
+                flushList()
+                output.append(group.markdown)
+                codeEnd = group.lastIndex
+                continue
+            }
             if let paragraph = element["paragraph"] as? [String: Any] {
                 let style = paragraph["paragraphStyle"] as? [String: Any] ?? [:]
                 let elements = paragraph["elements"] as? [[String: Any]] ?? []
@@ -211,15 +315,8 @@ private struct Converter {
     private func orderedList(_ id: String, _ level: Int) -> Bool { GoogleDocs.isOrdered(lists, id, level) }
 
     private func styled(_ text: String, _ style: [String: Any]) -> String {
-        switch style["namedStyleType"] as? String ?? "" {
-        case "TITLE", "HEADING_1": "# " + text
-        case "HEADING_2": "## " + text
-        case "HEADING_3": "### " + text
-        case "HEADING_4": "#### " + text
-        case "HEADING_5": "##### " + text
-        case "HEADING_6": "###### " + text
-        default: blockSafe(text)
-        }
+        let heading = GoogleDocs.headingLevel(style)
+        return heading == 0 ? blockSafe(text) : String(repeating: "#", count: heading) + " " + text
     }
 
     private func blockSafe(_ text: String) -> String {
@@ -247,12 +344,11 @@ private struct Converter {
         for element in elements {
             if let textRun = element["textRun"] as? [String: Any] {
                 let style = textRun["textStyle"] as? [String: Any] ?? [:]
-                let family = ((style["weightedFontFamily"] as? [String: Any])?["fontFamily"] as? String ?? "").lowercased()
                 var run = Run(text: (textRun["content"] as? String ?? "").replacingOccurrences(of: "\n", with: ""))
                 run.bold = style["bold"] as? Bool ?? false
                 run.italic = style["italic"] as? Bool ?? false
                 run.strike = style["strikethrough"] as? Bool ?? false
-                run.code = GoogleDocs.monospaceFonts.contains(family)
+                run.code = GoogleDocs.isMonospace(style)
                 run.link = link(style["link"] as? [String: Any])
                 runs.append(run)
             } else if let rich = element["richLink"] as? [String: Any],
@@ -288,7 +384,21 @@ private struct Converter {
         guard !core.isEmpty else { return run.text }
         let leading = String(run.text.prefix { $0 == " " || $0 == "\t" })
         let trailing = String(run.text.reversed().prefix { $0 == " " || $0 == "\t" })
-        var text = run.code ? "`" + core.replacingOccurrences(of: "`", with: "'") + "`" : GoogleDocs.escape(core)
+        var text: String
+        if run.code {
+            let fence = GoogleDocs.backtickFence(for: core, minimum: 1)
+            if fence.count >= 3, run.text.contains("\u{0b}") {
+                return run.text.components(separatedBy: "\u{0b}").map { line in
+                    var part = run
+                    part.text = line
+                    return render(part)
+                }.joined(separator: "\u{0b}")
+            }
+            let padding = core.first == "`" || core.last == "`" ? " " : ""
+            text = fence + padding + core + padding + fence
+        } else {
+            text = GoogleDocs.escape(core)
+        }
         if run.strike { text = "~~" + text + "~~" }
         if run.italic { text = "*" + text + "*" }
         if run.bold { text = "**" + text + "**" }

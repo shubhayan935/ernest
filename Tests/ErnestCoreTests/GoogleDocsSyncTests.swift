@@ -201,6 +201,32 @@ private final class MockGoogle: @unchecked Sendable {
     try await mock.sync(id, tab: "t.0", "")
 }
 
+@Test func importedCodeGroupsRoundTripThroughTheDocsAPI() async throws {
+    let mock = try await MockGoogle()
+    let id = "1MonospaceCodeBlocksFixture0123456789"
+    let tab = "t.0"
+    let doc = GoogleDocs.parse(try await mock.document(id))
+    let markdown = try #require(doc.tabs.first?.markdown)
+    #expect(try await mock.sync(id, tab: tab, markdown) == 0)
+    let edited = markdown.replacingOccurrences(of: "  | Ada   | 100   |", with: "  | Ada   | 101   |")
+    #expect(try await mock.sync(id, tab: tab, edited) > 0)
+    #expect(GoogleDocs.parse(try await mock.document(id)).tabs.first?.markdown == edited)
+}
+
+@Test func remoteCodeIndentationChangesTheSyncSignature() {
+    func tab(indent: String) -> [String: Any] {
+        let style = ["weightedFontFamily": ["fontFamily": "Roboto Mono"]]
+        let body = ["content": [["paragraph": ["elements": [
+            ["textRun": ["content": indent + "if ready:\u{0b}    run()\n", "textStyle": style]],
+        ]]]]]
+        return ["body": body]
+    }
+
+    let synced = DocBlocks.signature(DocBlocks.parse("```\nif ready:\n    run()\n```"))
+    #expect(DocBlocks.matchesSyncedSignature(synced, in: tab(indent: "")))
+    #expect(!DocBlocks.matchesSyncedSignature(synced, in: tab(indent: "  ")))
+}
+
 @Test func staleRevisionsAreRejected() async throws {
     let mock = try await MockGoogle()
     let id = try #require(try await mock.call("/v1/documents", ["title": "Plan"]).1["documentId"] as? String)

@@ -5,6 +5,105 @@ import Testing
 private let planID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
 private let researchID = "1LiNkEdDoCaBcDeFgHiJkLmNoPqRsTuVwXyZ01234"
 
+@Test func monospaceParagraphsImportAsFencedCode() throws {
+    let doc = GoogleDocs.parse(try fixture("1MonospaceCodeBlocksFixture0123456789"))
+    let markdown = doc.tabs[0].markdown
+    let target = "https://docs.google.com/document/d/\(researchID)/edit"
+    #expect(markdown == """
+    **ASCII table**
+
+    ```
+      | Name  | Score |
+      | Ada   | 100   |
+      | Linus |  99   |
+    ```
+
+    **JSON with soft line breaks**
+
+    ```
+    {
+      "ready": true,
+      "count": 2
+    }
+    ```
+
+    Run `npm test` to check.
+
+    - `first()`
+    - `second()`
+
+    ````
+    ```
+    [link](\(target))\u{20}\u{20}
+    ````
+
+    """)
+    #expect(doc.linkedDocumentIDs.isEmpty)
+    #expect(GoogleDocs.resolve(markdown) { _ in "https://example.com" } == markdown)
+    #expect(DocBlocks.signature(DocBlocks.parse(markdown)) == doc.tabs[0].signature)
+}
+
+@Test func unstyledBlankParagraphSeparatesSingleMonospaceParagraphs() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let body = ["content": [
+        ["paragraph": ["elements": [["textRun": ["content": "first\n", "textStyle": mono]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "\n"]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "second\n", "textStyle": mono]]]]],
+    ]]
+    #expect(GoogleDocs.parse(["body": body]).tabs[0].markdown == "`first`\n\n`second`\n")
+}
+
+@Test func monospaceHeadingsAndLinksKeepTheirFormatting() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let target = "https://example.com"
+    var linked = mono
+    linked["link"] = ["url": target]
+    let paragraphs: [[String: Any]] = [
+        ["paragraphStyle": ["namedStyleType": "HEADING_2"], "elements": [
+            ["textRun": ["content": "Setup\n", "textStyle": mono]],
+        ]],
+        ["elements": [["textRun": ["content": "npm install\n", "textStyle": mono]]]],
+        ["elements": [["textRun": ["content": "npm help\n", "textStyle": linked]]]],
+        ["elements": [["textRun": ["content": "npm test\n", "textStyle": mono]]]],
+    ]
+    let tab = GoogleDocs.parse(["body": ["content": paragraphs.map { ["paragraph": $0] }]]).tabs[0]
+    #expect(tab.markdown == "## `Setup`\n\n`npm install`\n\n[`npm help`](\(target))\n\n`npm test`\n")
+    #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
+}
+
+@Test func inlineMonospacePreservesLiteralBackticks() {
+    let target = "https://example.com"
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    var linked = mono
+    linked["link"] = ["url": target]
+    let body = ["content": [
+        ["paragraph": ["elements": [["textRun": ["content": "`npm`\n", "textStyle": linked]]]]],
+        ["paragraph": ["elements": [["textRun": ["content": "a``b\n", "textStyle": mono]]]]],
+    ]]
+    let tab = GoogleDocs.parse(["body": body]).tabs[0]
+    #expect(tab.markdown == "[`` `npm` ``](\(target))\n\n```a``b```\n")
+    #expect(DocBlocks.signature(DocBlocks.parse(tab.markdown)) == tab.signature)
+}
+
+@Test func inlineMonospaceSoftBreakDoesNotOpenAFence() {
+    let mono = ["weightedFontFamily": ["fontFamily": "Menlo"]]
+    let body = ["content": [
+        ["paragraph": ["elements": [
+            ["textRun": ["content": "before\u{0b}a``b", "textStyle": mono]],
+            ["textRun": ["content": " tail\n"]],
+        ]]],
+        ["paragraph": ["elements": [["textRun": ["content": "Next paragraph\n"]]]]],
+    ]]
+    let markdown = GoogleDocs.parse(["body": body]).tabs[0].markdown
+    #expect(markdown == "`before`\\\n```a``b``` tail\n\nNext paragraph\n")
+    #expect(DocBlocks.parse(markdown) == [
+        .paragraph(heading: 0, quote: false, spans: [
+            DocSpan("before", code: true), DocSpan("\u{0b}"), DocSpan("a``b", code: true), DocSpan(" tail"),
+        ]),
+        .paragraph(heading: 0, quote: false, spans: [DocSpan("Next paragraph")]),
+    ])
+}
+
 private func fixture(_ id: String) throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/google-docs/\(id).json")

@@ -11,7 +11,7 @@ import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
-import { editorLinkTarget, handleEditorLinkClick } from './editorLinks'
+import { editorCommentThread, editorLinkTarget, handleEditorLinkClick } from './editorLinks'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { createPageHistory } from './pageHistory'
@@ -192,13 +192,9 @@ function App() {
         return true
       },
       handleClick(_view, _pos, event) {
-        if (!event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return event.metaKey
-        const mark = event.target.closest('[data-thread]')
-        if (mark) {
-          selectComment(mark.dataset.thread, 'marker')
-          setShowComments(true)
-          return true
-        }
+        if (event.metaKey && !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return true
+        const thread = editorCommentThread(event.target)
+        if (thread) { selectComment(thread, 'marker'); setShowComments(true); return true }
         return false
       },
     },

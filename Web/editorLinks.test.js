@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleEditorLinkClick } from './editorLinks.js'
 
-function click(href, modifiers = {}, empty = true) {
-  const target = { closest: () => href === null ? null : { getAttribute: () => href } }
+function click(href, modifiers = {}, empty = true, thread) {
+  const target = { closest: selector => selector === '[data-thread]'
+    ? (thread ? { dataset: { thread } } : null)
+    : (href === null ? null : { getAttribute: () => href }) }
   const event = { target, button: 0, ...modifiers, preventDefault() { this.defaultPrevented = true } }
   const view = { state: { selection: { empty } } }
   const opened = []
@@ -28,6 +30,12 @@ test('clicking an Ernest page link opens the decoded page in the editor', () => 
 test('Command-click follows a link even with an existing selection', () => {
   const href = 'https://example.com'
   assert.deepEqual(click(href, { metaKey: true }, false), { opened: [['url', href]], prevented: true })
+})
+
+test('plain clicks defer to comment threads on linked text, but Command-click follows the link', () => {
+  const href = 'https://example.com'
+  assert.deepEqual(click(href, {}, true, 'thread-1'), { opened: [], prevented: true })
+  assert.deepEqual(click(href, { metaKey: true }, true, 'thread-1'), { opened: [['url', href]], prevented: true })
 })
 
 test('editor selection and editing modifier clicks never follow links', () => {

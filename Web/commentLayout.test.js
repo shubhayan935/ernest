@@ -2,10 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { commentLaneBounds, placeCommentCards } from './commentLayout.js'
 
-test('comment lane fits beside the text when possible and overlays at narrow widths', () => {
-  assert.deepEqual(commentLaneBounds(320), { width: 218, right: 90 })
-  assert.deepEqual(commentLaneBounds(200), { width: 172, right: 16 })
-  assert.deepEqual(commentLaneBounds(50), { width: 156, right: 16 })
+test('comment lane fits full cards beside the text when possible', () => {
+  assert.deepEqual(commentLaneBounds(320), { mode: 'cards', width: 218, right: 90 })
+  assert.deepEqual(commentLaneBounds(200), { mode: 'cards', width: 172, right: 16 })
+})
+
+test('narrow margins use compact markers contained entirely within the margin', () => {
+  assert.deepEqual(commentLaneBounds(183), { mode: 'markers', width: 20, right: 159 })
+  assert.equal(commentLaneBounds(184).mode, 'cards')
+  for (const margin of [128, 50, 20, 10]) {
+    const marker = commentLaneBounds(margin)
+    assert.equal(marker.mode, 'markers')
+    assert.ok(marker.width > 0 && marker.width <= 20)
+    assert.ok(marker.right + marker.width <= margin)
+  }
 })
 
 test('comments appear beside their anchors in visual order without overlapping', () => {

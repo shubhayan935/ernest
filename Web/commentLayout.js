@@ -1,9 +1,12 @@
 const laneInset = 16
 const textGap = 12
+const markerWidth = 20
 
 export function commentLaneBounds(rightMargin) {
-  const width = Math.min(218, Math.max(156, rightMargin - laneInset - textGap))
-  return { width, right: Math.max(laneInset, rightMargin - textGap - width) }
+  const cardWidth = Math.min(218, rightMargin - laneInset - textGap)
+  if (cardWidth >= 156) return { mode: 'cards', width: cardWidth, right: rightMargin - textGap - cardWidth }
+  const width = Math.max(0, Math.min(markerWidth, rightMargin))
+  return { mode: 'markers', width, right: Math.max(0, rightMargin - width - 4) }
 }
 
 export function placeCommentCards(cards, documentEnd) {
@@ -17,13 +20,14 @@ export function placeCommentCards(cards, documentEnd) {
 }
 
 export function observeCommentLayout(editor, scroller, article, lane, draftAnchor) {
-  const cards = Array.from(lane.children)
+  const entries = Array.from(lane.children)
   let frame
   function position() {
     const laneTop = lane.getBoundingClientRect().top
     const articleBounds = article.getBoundingClientRect()
     const rightMargin = scroller.getBoundingClientRect().left + scroller.clientWidth - articleBounds.right
-    const { width, right } = commentLaneBounds(rightMargin)
+    const { mode, width, right } = commentLaneBounds(rightMargin)
+    lane.dataset.mode = mode
     lane.style.width = width + 'px'
     lane.style.right = right + 'px'
 
@@ -35,7 +39,7 @@ export function observeCommentLayout(editor, scroller, article, lane, draftAncho
       }
     }
     const draftTop = draftAnchor === null ? undefined : editor.view.coordsAtPos(draftAnchor, 1).top - laneTop
-    const placements = placeCommentCards(cards.map(card => ({
+    const placements = placeCommentCards(entries.map(card => ({
       card,
       anchor: card.dataset.thread ? anchors.get(card.dataset.thread) : draftTop,
       height: card.getBoundingClientRect().height,
@@ -47,7 +51,7 @@ export function observeCommentLayout(editor, scroller, article, lane, draftAncho
 
   position()
   const observer = new ResizeObserver(position)
-  for (const element of [scroller, article, ...cards]) observer.observe(element)
+  for (const element of [scroller, article, ...entries]) observer.observe(element)
   article.addEventListener('load', position, true)
   document.fonts.addEventListener('loadingdone', position)
   const onTransaction = ({ transaction, appendedTransactions }) => {

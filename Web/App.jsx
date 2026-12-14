@@ -120,7 +120,7 @@ function App() {
   const appRoot = useRef(null)
   const tooltip = useRef(null)
 
-  function selectComment(id) { setCommentTarget(id ? { id } : null) }
+  function selectComment(id, revealMarker = false) { setCommentTarget(id ? { id, revealMarker } : null) }
 
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
   useEffect(() => {
@@ -813,7 +813,7 @@ function App() {
       case 'nextComment': case 'previousComment': {
         const list = comments.filter(item => !item.resolved)
         const i = list.findIndex(item => item.id === selectedComment)
-        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null)
+        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null, true)
         setShowComments(true)
         break
       }
@@ -1013,7 +1013,13 @@ function App() {
   }, [composingComment])
   useLayoutEffect(() => {
     if (!commentTarget || commentsLane.current?.inert) return
-    document.getElementById('comment-' + commentTarget.id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const entry = document.getElementById('comment-' + commentTarget.id)?.parentElement
+    if (commentTarget.revealMarker && commentsLane.current?.dataset.mode === 'markers') {
+      entry?.querySelector('.comment-marker')?.focus({ preventScroll: true })
+    }
+    const card = entry?.querySelector('.comment-card')
+    const target = card?.offsetHeight ? card : entry
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [commentTarget])
 
   function resultAction(result, newTab = false) {
@@ -1277,12 +1283,17 @@ function App() {
             <EditorContent editor={editor} className="writing" ref={writing} />
           </article>
           {hasCommentPane && <aside className="comments-slot" ref={commentsLane} inert={!commentPaneOpen} aria-label="Comments">
-            {comments.map(item => <CommentCard key={item.id} item={item} atCaret={item.id === caretComment} update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
-            {composingComment && <div className="comment-card comment-draft">
-              <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
-              <CommentInput inputRef={draftInput} label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
-              {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
-              <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+            {comments.map(item => <CommentCard key={item.id} item={item} atCaret={item.id === caretComment}
+              select={() => { if (item.id !== selectedComment) selectComment(item.id) }}
+              update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}
+            {composingComment && <div className="comment-entry" data-draft>
+              <CommentMarker label="Open comment draft" controls="comment-draft" />
+              <div className="comment-card comment-draft" id="comment-draft" onMouseDown={focusCommentControl}>
+                <div className="comment-who"><span className="avatar">S</span><strong>You</strong><Button icon="close" label="Cancel comment" onClick={() => { setOverlay(''); editor.commands.focus() }} /></div>
+                <CommentInput inputRef={draftInput} label="Comment" placeholder="Leave a comment…" value={note} change={setNote} post={saveComment} />
+                {!commentAnchored && <div role="status">Select text that supports comments and choose Comment again to attach this draft.</div>}
+                <div className="panel-foot"><button className="comment-post" disabled={!commentAnchored || !note.trim()} onClick={saveComment}>Post <kbd>↵</kbd></button></div>
+              </div>
             </div>}
           </aside>}
         </div>
@@ -1492,7 +1503,20 @@ function CommentInput({ label, placeholder, value, change, post, inputRef, singl
       onKeyDown={event => noteKey(event, post, { singleLine })} />
   </div>
 }
-function CommentCard({ item, atCaret, update }) {
+function CommentMarker({ label, controls }) {
+  return <button type="button" className="comment-marker" aria-label={label} aria-controls={controls}
+    onClick={event => event.currentTarget.focus({ preventScroll: true })}>
+    <Icon name="comment" size={14} />
+  </button>
+}
+function focusCommentControl(event) {
+  const control = event.target.closest('button, summary')
+  if (control) {
+    event.preventDefault()
+    control.focus({ preventScroll: true })
+  }
+}
+function CommentCard({ item, atCaret, update, select }) {
   const [reply, setReply] = useState('')
   function post() {
     if (!reply.trim()) return
@@ -1503,22 +1527,26 @@ function CommentCard({ item, atCaret, update }) {
     <div className="comment-text">{item.text}</div>
     {item.replies.map((text, i) => <div className="comment-reply" key={i}>{text}</div>)}
   </>
-  return <div className="comment-card" id={'comment-' + item.id} data-thread={item.id} data-at-caret={atCaret || undefined} tabIndex={-1}
-    onClick={event => {
-      if (!event.target.closest('button, textarea, summary')) event.currentTarget.focus({ preventScroll: true })
-    }}>
-    {item.resolved ? <details>
-      <summary><Icon name="check" size={14} /><span>{item.text}</span><small>Resolved</small><Icon name="arrow" size={12} /></summary>
-      {body}
-      <div className="panel-foot"><button className="comment-post" onClick={() => update({ resolved: false })}>Reopen</button></div>
-    </details> : <>
-      <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
-      {body}
-      <form onSubmit={e => { e.preventDefault(); post() }}>
-        <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
-        <button aria-label="Post reply">↵</button>
-      </form>
-    </>}
+  const id = 'comment-' + item.id
+  return <div className="comment-entry" data-thread={item.id} data-at-caret={atCaret || undefined} onFocus={select}>
+    <CommentMarker label={'Open comment: ' + item.text} controls={id} />
+    <div className="comment-card" id={id} tabIndex={-1} onMouseDown={focusCommentControl}
+      onClick={event => {
+        if (!event.target.closest('button, textarea, summary')) event.currentTarget.focus({ preventScroll: true })
+      }}>
+      {item.resolved ? <details>
+        <summary><Icon name="check" size={14} /><span>{item.text}</span><small>Resolved</small><Icon name="arrow" size={12} /></summary>
+        {body}
+        <div className="panel-foot"><button className="comment-post" onClick={() => update({ resolved: false })}>Reopen</button></div>
+      </details> : <>
+        <div className="comment-who"><span className="avatar">S</span><strong>You</strong><small>{new Date(item.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small><Button icon="check" label="Resolve" onClick={() => update({ resolved: true })} /></div>
+        {body}
+        <form onSubmit={e => { e.preventDefault(); post() }}>
+          <CommentInput label="Reply" placeholder="Reply…" value={reply} change={setReply} post={post} />
+          <button aria-label="Post reply">↵</button>
+        </form>
+      </>}
+    </div>
   </div>
 }
 

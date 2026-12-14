@@ -1008,8 +1008,13 @@ function App() {
   }, [editor, active, hasCommentPane, comments, composingComment, draftPosition, fontSize, width, focus])
   useLayoutEffect(() => {
     if (!composingComment) return
-    draftInput.current?.focus({ preventScroll: true })
-    draftInput.current?.closest('.comment-draft').scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const input = draftInput.current
+    const card = input?.closest('.comment-draft')
+    if (commentsLane.current?.dataset.mode === 'markers') {
+      card?.parentElement.querySelector('.comment-marker')?.focus({ preventScroll: true })
+    }
+    input?.focus({ preventScroll: true })
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [composingComment])
   useLayoutEffect(() => {
     if (!commentTarget || commentsLane.current?.inert) return

@@ -2,6 +2,19 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func linkPreviewBlocksPrivateDestinationsUnlessTheOriginalIsPrivate() throws {
+    let external = try #require(URL(string: "https://1.1.1.1/"))
+    let local = try #require(URL(string: "http://localhost:8876/"))
+    for address in ["localhost", "127.0.0.1", "10.1.2.3", "172.16.1.2", "192.168.1.2",
+                    "169.254.169.254", "[::1]", "[::ffff:127.0.0.1]", "[fd00::1]", "[fe80::1]"] {
+        let destination = try #require(URL(string: "http://\(address)/preview.jpg"))
+        #expect(!LinkPreview.allowsDestination(destination, from: external))
+        #expect(LinkPreview.allowsDestination(destination, from: local))
+    }
+    #expect(LinkPreview.allowsDestination(external, from: external))
+    #expect(LinkPreview.allowsDestination(external, from: local))
+}
+
 @Test func truncatedLinkPreviewHTMLKeepsUTF8MetadataBeforeTheCut() {
     let head = "<meta property='og:title' content='Bäckerei'>"
     let bytes = Array((head + "🥐").utf8)

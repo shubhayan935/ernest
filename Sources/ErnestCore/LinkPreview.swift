@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -7,9 +8,14 @@ public struct LinkPreview: Encodable, Sendable {
     public let image: String
 
     private final class Redirects: NSObject, URLSessionTaskDelegate {
+        let original: URL?
+
+        init(original: URL? = nil) { self.original = original }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? {
-            guard let url = request.url, LinkPreview.isWebURL(url) else { return nil }
+            guard let original = original ?? task.originalRequest?.url, let url = request.url,
+                  LinkPreview.allowsDestination(url, from: original) else { return nil }
             return request
         }
     }
@@ -34,8 +40,8 @@ public struct LinkPreview: Encodable, Sendable {
                   let base = response.url else { return nil }
             let html = decodeHTML(data, truncated: data.count == htmlLimit)
             let (title, imageURL) = metadata(in: html, base: base)
-            guard let imageURL else { return nil }
-            let (imageData, imageResponse) = try await download(imageURL)
+            guard let imageURL, allowsDestination(imageURL, from: url) else { return nil }
+            let (imageData, imageResponse) = try await download(imageURL, original: url)
             guard imageResponse.mimeType?.hasPrefix("image/") == true,
                   let image = thumbnail(imageData) else { return nil }
             return LinkPreview(title: title, image: image)
@@ -45,6 +51,54 @@ public struct LinkPreview: Encodable, Sendable {
     private static func isWebURL(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") &&
             url.host?.isEmpty == false && url.user == nil && url.password == nil
+    }
+
+    static func allowsDestination(_ destination: URL, from original: URL) -> Bool {
+        guard isWebURL(destination), let host = destination.host, let originalHost = original.host else { return false }
+        let destinations = addressPrivacy(host)
+        guard !destinations.isEmpty else { return false }
+        if destinations.allSatisfy({ !$0 }) { return true }
+        let origins = addressPrivacy(originalHost)
+        return !origins.isEmpty && origins.allSatisfy { $0 }
+    }
+
+    private static func addressPrivacy(_ host: String) -> [Bool] {
+        let name = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var result: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(name, nil, &hints, &result) == 0, let result else { return [] }
+        defer { freeaddrinfo(result) }
+        var current: UnsafeMutablePointer<addrinfo>? = result
+        var addresses: [Bool] = []
+        while let info = current?.pointee {
+            defer { current = info.ai_next }
+            guard let address = info.ai_addr else { continue }
+            if info.ai_family == AF_INET {
+                var ip = UnsafeRawPointer(address).load(as: sockaddr_in.self).sin_addr
+                addresses.append(withUnsafeBytes(of: &ip) { isPrivateIPv4($0) })
+            } else if info.ai_family == AF_INET6 {
+                var ip = UnsafeRawPointer(address).load(as: sockaddr_in6.self).sin6_addr
+                addresses.append(withUnsafeBytes(of: &ip) { bytes in
+                    if bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
+                        return isPrivateIPv4(bytes.suffix(4))
+                    }
+                    return bytes.prefix(12).allSatisfy { $0 == 0 } ||
+                        bytes[0] & 0xfe == 0xfc || (bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80) ||
+                        bytes[0] == 0xff
+                })
+            }
+        }
+        return addresses
+    }
+
+    private static func isPrivateIPv4(_ bytes: some Collection<UInt8>) -> Bool {
+        let address = Array(bytes)
+        let first = address[0], second = address[1]
+        return first == 0 || first == 10 || first == 127 || first >= 224 ||
+            (first == 100 && (64...127).contains(second)) || (first == 169 && second == 254) ||
+            (first == 172 && (16...31).contains(second)) || (first == 192 && second == 168)
     }
 
     private static let htmlLimit = 256 * 1024
@@ -65,8 +119,8 @@ public struct LinkPreview: Encodable, Sendable {
         return String(data: data, encoding: .windowsCP1252) ?? ""
     }
 
-    private static func download(_ url: URL) async throws -> (Data, HTTPURLResponse) {
-        let (bytes, response) = try await session.bytes(from: url)
+    private static func download(_ url: URL, original: URL? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(from: url, delegate: original.map { Redirects(original: $0) })
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)

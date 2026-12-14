@@ -474,10 +474,12 @@ public struct Library {
     }
 
     private func move(_ file: URL, to target: URL) throws -> String {
-        let data = metadata(file)
+        let canvases = canvasFiles(for: file).map { canvas in
+            let suffix = canvas.lastPathComponent.dropFirst(file.lastPathComponent.count + 1)
+            return (canvas, target.deletingLastPathComponent().appendingPathComponent(".\(target.lastPathComponent)\(suffix)"))
+        }
         let files = [(file, target), (sidecar(file), sidecar(target)), (file.deletingPathExtension(), target.deletingPathExtension())]
-            + (data["canvasIDs"] as? [String] ?? []).filter { UUID(uuidString: $0) != nil }
-                .map { (canvasFile(file, $0), canvasFile(target, $0)) }
+            + canvases
         try moveItems(files.filter { fm.fileExists(atPath: $0.0.path) })
         return String(target.path.dropFirst(root.path.count + 1))
     }

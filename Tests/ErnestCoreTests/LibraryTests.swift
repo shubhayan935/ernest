@@ -168,6 +168,20 @@ import Testing
     #expect(!FileManager.default.fileExists(atPath: trashed.path))
 }
 
+@Test func renameCanBeUndoneAfterCanvasRemoval() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let page = try library.create(title: "Draft")
+    let canvas = UUID().uuidString
+    let markdown = "<!-- ernest:canvas \(canvas) -->"
+    try library.save(page, markdown: markdown, previous: "", sidecars: ["canvases": [canvas: ["nodes": []]]])
+    try library.save(page, markdown: "", previous: markdown, sidecars: ["canvases": [:]])
+    let renamed = try library.rename(page, title: "Essay")
+    #expect(try library.rename(renamed, to: page) == page)
+    #expect(try library.markdown(page).isEmpty)
+}
+
 @Test func searchReindexesARestoredPageWithAnUnchangedModificationDate() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

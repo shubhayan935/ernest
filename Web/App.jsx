@@ -121,7 +121,7 @@ function App() {
   const appRoot = useRef(null)
   const tooltip = useRef(null)
 
-  function selectComment(id, revealMarker = false) { setCommentTarget(id ? { id, revealMarker } : null) }
+  function selectComment(id, focusTarget = false) { setCommentTarget(id ? { id, focusTarget } : null) }
 
   useEffect(() => showHoverTooltips(appRoot.current, tooltip.current), [])
   useEffect(() => {
@@ -182,7 +182,11 @@ function App() {
       },
       handleClick(_view, _pos, event) {
         const mark = event.target.closest('[data-thread]')
-        if (mark) { selectComment(mark.dataset.thread, true); setShowComments(true); return true }
+        if (mark) {
+          selectComment(mark.dataset.thread, 'marker')
+          setShowComments(true)
+          return true
+        }
         const anchor = event.target.closest('a[href]')
         if (anchor && event.metaKey) {
           const href = anchor.getAttribute('href')
@@ -814,7 +818,7 @@ function App() {
       case 'nextComment': case 'previousComment': {
         const list = comments.filter(item => !item.resolved)
         const i = list.findIndex(item => item.id === selectedComment)
-        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null, true)
+        selectComment(list[(i + list.length + (action === 'nextComment' ? 1 : -1)) % list.length]?.id ?? null, 'thread')
         setShowComments(true)
         break
       }
@@ -1017,11 +1021,13 @@ function App() {
   }, [composingComment])
   useLayoutEffect(() => {
     if (!commentTarget || commentsLane.current?.inert) return
-    const entry = document.getElementById('comment-' + commentTarget.id)?.parentElement
-    if (commentTarget.revealMarker && commentsLane.current?.dataset.mode === 'markers') {
+    const card = document.getElementById('comment-' + commentTarget.id)
+    const entry = card?.parentElement
+    if (commentTarget.focusTarget && commentsLane.current?.dataset.mode === 'markers') {
       entry?.querySelector('.comment-marker')?.focus({ preventScroll: true })
+    } else if (commentTarget.focusTarget === 'thread' && commentsLane.current?.contains(document.activeElement)) {
+      card?.focus({ preventScroll: true })
     }
-    const card = entry?.querySelector('.comment-card')
     const target = card?.offsetHeight ? card : entry
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [commentTarget])

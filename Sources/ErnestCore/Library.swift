@@ -504,9 +504,12 @@ public struct Library {
     private func canvasFiles(for file: URL) -> [URL] {
         let prefix = ".\(file.lastPathComponent).canvas-"
         let directory = file.deletingLastPathComponent()
+        let caseSensitive = (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
+            .volumeSupportsCaseSensitiveNames != false
         return ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).filter { item in
             let name = item.lastPathComponent
-            return name.hasPrefix(prefix) && name.hasSuffix(".json")
+            let matches = caseSensitive ? name.hasPrefix(prefix) : name.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+            return matches && name.hasSuffix(".json")
                 && UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(5))) != nil
         }
     }

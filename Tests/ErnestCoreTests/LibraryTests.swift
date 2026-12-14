@@ -182,6 +182,28 @@ import Testing
     #expect(try library.markdown(page).isEmpty)
 }
 
+@Test func renameMovesCanvasFilesAfterAnExternalCaseOnlyRename() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let library = try Library(root: root)
+    guard try library.root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == false
+    else { return }
+    let page = try library.create(title: "Draft")
+    let canvas = UUID().uuidString
+    let markdown = "<!-- ernest:canvas \(canvas) -->"
+    try library.save(page, markdown: markdown, previous: "", sidecars: ["canvases": [canvas: ["nodes": []]]])
+    let temporary = root.appendingPathComponent("temporary")
+    try fm.moveItem(at: library.url(page), to: temporary)
+    try fm.moveItem(at: temporary, to: library.url("draft.md"))
+    let displayed = try #require(library.pages().first?.id)
+    #expect(displayed == "draft.md")
+    #expect((try library.read(displayed)["canvases"] as? [String: Any])?[canvas] != nil)
+    let renamed = try library.rename(displayed, title: "Essay")
+    #expect((try library.read(renamed)["canvases"] as? [String: Any])?[canvas] != nil)
+    #expect(try library.rename(renamed, to: displayed) == displayed)
+}
+
 @Test func searchReindexesARestoredPageWithAnUnchangedModificationDate() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

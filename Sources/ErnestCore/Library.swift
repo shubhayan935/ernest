@@ -109,12 +109,137 @@ public struct Library {
     }
 
     @discardableResult
-    public func create(title: String = "Untitled", parent: String? = nil, markdown: String = "") throws -> String {
+    public func create(title: String = "Untitled", parent: String? = nil, markdown: String = "",
+                       sourceDirectory: URL? = nil) throws -> String {
         let directory = try parent.map { try url($0).deletingPathExtension() } ?? root
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = availableFile(in: directory, title: clean(title))
-        try Data(markdown.utf8).write(to: file, options: [.atomic])
-        return String(file.path.dropFirst(root.path.count + 1))
+        let id = String(file.path.dropFirst(root.path.count + 1))
+        let imported = try sourceDirectory.map { try importImages(in: markdown, from: $0, page: id) } ?? markdown
+        try Data(prepareImages(in: imported, page: id).utf8).write(to: file, options: [.atomic])
+        return id
+    }
+
+    private var assets: URL { root.appendingPathComponent(".assets", isDirectory: true) }
+
+    public func storeImage(_ image: ImageAsset, for page: String) throws -> String {
+        _ = try url(page)
+        guard !image.data.isEmpty else { throw ImageAssetError.invalidImage }
+        try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+        guard isCanonical(assets) else { throw ImageAssetError.invalidImage }
+        let file = assets.appendingPathComponent(image.name)
+        if fm.fileExists(atPath: file.path) {
+            guard isCanonical(file) else { throw ImageAssetError.invalidImage }
+        } else {
+            try image.data.write(to: file, options: .atomic)
+        }
+        return assetReference(file.lastPathComponent, page: page)
+    }
+
+    private func isCanonical(_ file: URL) -> Bool {
+        guard let resolved = realpath(file.path, nil) else { return false }
+        defer { free(resolved) }
+        return String(cString: resolved) == file.path
+    }
+
+    public func image(named name: String) throws -> ImageAsset {
+        guard let type = ImageAsset.type(for: name) else { throw ImageAssetError.invalidImage }
+        let file = assets.appendingPathComponent(name)
+        guard isCanonical(file),
+              try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw ImageAssetError.invalidImage
+        }
+        return ImageAsset(data: try Data(contentsOf: file), type: type)
+    }
+
+    public func localImage(_ source: String) throws -> ImageAsset? {
+        if let match = ImageAsset.markdownReferences(in: source).first, match.range == source.startIndex..<source.endIndex {
+            return try image(named: match.name)
+        }
+        return ImageAsset(inline: source)
+    }
+
+    private func assetReference(_ name: String, page: String) -> String {
+        String(repeating: "../", count: page.filter { $0 == "/" }.count) + ".assets/" + name
+    }
+
+    private func importImages(in markdown: String, from directory: URL, page: String) throws -> String {
+        var result = markdown
+        for match in ImageAsset.markdownReferences(in: markdown).reversed() {
+            let source = directory.appendingPathComponent(String(markdown[match.range])).standardizedFileURL
+            let folder = source.deletingLastPathComponent()
+            guard let type = ImageAsset.type(for: match.name),
+                  let folderInfo = try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]),
+                  folderInfo.isSymbolicLink == false,
+                  let info = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  info.isRegularFile == true, info.isSymbolicLink == false,
+                  let data = try? Data(contentsOf: source), !data.isEmpty else { continue }
+            let reference = try storeImage(ImageAsset(data: data, type: type), for: page)
+            result.replaceSubrange(match.range, with: reference)
+        }
+        return result
+    }
+
+    public func prepareImages(in markdown: String, page: String) throws -> String {
+        var result = markdown
+        for match in ImageAsset.markdownReferences(in: markdown).reversed() {
+            let reference = assetReference(match.name, page: page)
+            if reference != markdown[match.range] { result.replaceSubrange(match.range, with: reference) }
+        }
+        let inline = result
+        var references: [String: String] = [:]
+        for range in ImageAsset.inlineReferences(in: inline).reversed() {
+            let source = String(inline[range])
+            let reference: String
+            if let cached = references[source] {
+                reference = cached
+            } else {
+                guard let image = ImageAsset(inline: source) else { continue }
+                reference = try storeImage(image, for: page)
+                references[source] = reference
+            }
+            result.replaceSubrange(range, with: reference)
+        }
+        return result
+    }
+
+    private func compactHistory(_ value: [String: Any], page: String) throws -> [String: Any] {
+        var result = value
+        var remaining = 256 * 1024
+        for key in ["undo", "redo"] {
+            guard let snapshots = value[key] as? [[String: Any]] else { continue }
+            var kept: [[String: Any]] = []
+            var previous: Data?
+            for var snapshot in snapshots.suffix(12).reversed() {
+                guard let text = snapshot["text"] as? String else { continue }
+                snapshot["text"] = try prepareImages(in: text, page: page)
+                let bytes = try JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys])
+                guard bytes != previous else { continue }
+                guard bytes.count <= remaining else { break }
+                previous = bytes
+                remaining -= bytes.count
+                kept.append(snapshot)
+            }
+            result[key] = Array(kept.reversed())
+        }
+        return result
+    }
+
+    func indexDocument(_ id: String) throws -> [String: Any] {
+        try document(at: url(id))
+    }
+
+    public func markdown(_ id: String) throws -> String {
+        try String(contentsOf: url(id), encoding: .utf8)
+    }
+
+    public func portableMarkdown(_ markdown: String) -> String {
+        var result = markdown
+        for match in ImageAsset.markdownReferences(in: markdown).reversed() {
+            guard let image = try? image(named: match.name) else { continue }
+            result.replaceSubrange(match.range, with: "data:\(image.type);base64,\(image.data.base64EncodedString())")
+        }
+        return result
     }
 
     private func document(at file: URL) throws -> [String: Any] {
@@ -136,7 +261,16 @@ public struct Library {
     }
 
     public func read(_ id: String) throws -> [String: Any] {
-        var result = try document(at: url(id))
+        let file = try url(id)
+        let original = try document(at: file)
+        let markdown = original["markdown"] as? String ?? ""
+        let prepared = try prepareImages(in: markdown, page: id)
+        var result = try compactHistory(original, page: id)
+        if prepared != markdown || ["undo", "redo"].contains(where: { key in
+            !NSDictionary(dictionary: [key: original[key] ?? NSNull()]).isEqual(to: [key: result[key] ?? NSNull()])
+        }) {
+            result = try write(result, markdown: prepared, metadata: original, to: file, writeBody: prepared != markdown)
+        }
         result["revision"] = try revision(of: result)
         result["id"] = id
         return result
@@ -154,9 +288,10 @@ public struct Library {
             let directory = fm.fileExists(atPath: folder.path) ? folder : root
             let title = String(file.deletingPathExtension().lastPathComponent.prefix(48)) + " (recovered)"
             let recovered = availableFile(in: directory, title: title)
-            try write(sidecars, markdown: markdown, metadata: [:], to: recovered, writeBody: true)
-            return ["revision": try revision(of: document(at: recovered)),
-                    "recoveredPage": String(recovered.path.dropFirst(root.path.count + 1))]
+            let recoveredID = String(recovered.path.dropFirst(root.path.count + 1))
+            let saved = try write(compactHistory(sidecars, page: recoveredID), markdown: prepareImages(in: markdown, page: recoveredID),
+                                  metadata: [:], to: recovered, writeBody: true)
+            return ["revision": try revision(of: saved), "recoveredPage": recoveredID]
         }
         let onDisk = disk["markdown"] as? String
         var conflictCopy: String?
@@ -171,28 +306,42 @@ public struct Library {
                 conflictCopy = String(copy.path.dropFirst(root.path.count + 1))
             }
         } else if let previous, previous != onDisk, markdown != onDisk { throw LibraryError.conflict }
-        try write(sidecars, markdown: markdown, metadata: disk, to: file, writeBody: markdown != onDisk)
-        var result: [String: Any] = ["revision": try revision(of: document(at: file))]
+        let prepared = try prepareImages(in: markdown, page: id)
+        let saved = try write(compactHistory(sidecars, page: id), markdown: prepared, metadata: disk,
+                              to: file, writeBody: prepared != onDisk)
+        var result: [String: Any] = ["revision": try revision(of: saved)]
         result["conflictCopy"] = conflictCopy
         return result
     }
 
-    private func write(_ sidecars: [String: Any], markdown: String, metadata: [String: Any], to file: URL, writeBody: Bool) throws {
+    @discardableResult
+    private func write(_ sidecars: [String: Any], markdown: String, metadata: [String: Any], to file: URL, writeBody: Bool) throws -> [String: Any] {
         var value = metadata
         value.removeValue(forKey: "markdown")
         value.removeValue(forKey: "canvases")
         for key in ["comments", "marks", "undo", "redo", "historyVersion"] where sidecars[key] != nil {
             value[key] = sidecars[key]
         }
+        var savedCanvases = metadata["canvases"] as? [String: Any] ?? [:]
         if let canvases = sidecars["canvases"] as? [String: Any] {
             let keys = canvases.keys.filter { UUID(uuidString: $0) != nil }.sorted()
             for key in keys {
-                try JSONSerialization.data(withJSONObject: canvases[key] as Any).write(to: canvasFile(file, key), options: .atomic)
+                let file = canvasFile(file, key)
+                if !fm.fileExists(atPath: file.path) || !NSDictionary(dictionary: [key: canvases[key] as Any]).isEqual(to: [key: savedCanvases[key] ?? NSNull()]) {
+                    try JSONSerialization.data(withJSONObject: canvases[key] as Any).write(to: file, options: .atomic)
+                }
             }
+            savedCanvases = canvases.filter { keys.contains($0.key) }
             value["canvasIDs"] = keys
         }
-        try saveMetadata(value, file)
+        let original = metadata.filter { !["markdown", "canvases"].contains($0.key) }
+        if !NSDictionary(dictionary: value).isEqual(to: original) || !fm.fileExists(atPath: sidecar(file).path) {
+            try saveMetadata(value, file)
+        }
         if writeBody { try Data(markdown.utf8).write(to: file, options: .atomic) }
+        value["markdown"] = markdown
+        value["canvases"] = savedCanvases
+        return value
     }
 
     public func setTodo(_ id: String, _ todo: Bool) throws {

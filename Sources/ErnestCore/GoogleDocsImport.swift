@@ -3,13 +3,13 @@ import Foundation
 public struct GoogleDocsBundle: Sendable {
     public let root: GoogleDoc
     public let linked: [GoogleDoc]
-    public let images: [URL: String]
+    public let images: [URL: ImageAsset]
 }
 
 public enum GoogleDocsImport {
     public static let maxImageBytes = 8 * 1024 * 1024
 
-    /// Fetches the document, the documents it links to directly, and every image as a data URL.
+    /// Fetches the document, the documents it links to directly, and their images.
     public static func fetch(_ link: String,
                              document: @Sendable (String) async throws -> Data,
                              image: @Sendable (URL) async throws -> (Data, String?)) async throws -> GoogleDocsBundle {
@@ -19,10 +19,10 @@ public enum GoogleDocsImport {
         for linkedID in root.linkedDocumentIDs {
             if let doc = try? parse(await document(linkedID)) { linked.append(doc) }
         }
-        var images: [URL: String] = [:]
+        var images: [URL: ImageAsset] = [:]
         for url in Set(([root] + linked).flatMap { $0.tabs.flatMap(allImages) }) {
             guard let (data, type) = try? await image(url), !data.isEmpty, data.count <= maxImageBytes else { continue }
-            images[url] = dataURL(data, type: type)
+            images[url] = ImageAsset(data: data, type: type)
         }
         return GoogleDocsBundle(root: root, linked: linked, images: images)
     }
@@ -47,14 +47,18 @@ public enum GoogleDocsImport {
         let root = try place(bundle.root, parent: parent)
         for doc in bundle.linked { _ = try place(doc, parent: root) }
         for (page, doc, tab) in bodies {
-            let markdown = markdown(tab, images: bundle.images) { pages[key($0, $1)] }
+            var images: [URL: String] = [:]
+            for url in Set(tab.images.values) {
+                if let image = bundle.images[url] { images[url] = try library.storeImage(image, for: page) }
+            }
+            let markdown = markdown(tab, images: images) { pages[key($0, $1)] }
             try Data(markdown.utf8).write(to: try library.url(page), options: [.atomic])
             try library.setGoogleLink(page, GoogleLink(document: doc.id, tab: tab.id, revision: doc.revision, synced: tab.signature))
         }
         return tab.flatMap { pages[key(bundle.root.id, $0)] } ?? root
     }
 
-    /// The tab's Markdown with images inlined and links to imported docs and tabs pointing at their pages.
+    /// The tab's Markdown with local image references and links to imported docs and tabs pointing at their pages.
     /// `page(document, tab)` finds a page; a nil tab means the document's first page.
     public static func markdown(_ tab: GoogleDocTab, images: [URL: String], page: (String, String?) -> String?) -> String {
         GoogleDocs.resolve(tab.markdown) { target in
@@ -104,26 +108,6 @@ public enum GoogleDocsImport {
         return doc
     }
 
-    public static func dataURL(_ data: Data, type: String?) -> String {
-        let mime = type.flatMap { $0.hasPrefix("image/") ? $0.split(separator: ";")[0].trimmingCharacters(in: .whitespaces) : nil } ?? sniff(data)
-        return "data:\(mime);base64,\(data.base64EncodedString())"
-    }
-
-    /// The bytes and type of a base64 `data:` image URL.
-    public static func decode(_ url: String) -> (data: Data, type: String)? {
-        guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
-              url[..<comma].hasSuffix(";base64"), let data = Data(base64Encoded: String(url[url.index(after: comma)...])) else { return nil }
-        return (data, String(url[url.index(url.startIndex, offsetBy: 5)..<comma].dropLast(7)))
-    }
-
-    private static func sniff(_ data: Data) -> String {
-        let bytes = [UInt8](data.prefix(12))
-        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
-        if bytes.starts(with: [0xFF, 0xD8]) { return "image/jpeg" }
-        if bytes.starts(with: [0x47, 0x49, 0x46]) { return "image/gif" }
-        if bytes.count >= 12, bytes[8...11].elementsEqual([0x57, 0x45, 0x42, 0x50]) { return "image/webp" }
-        return "image/png"
-    }
 }
 
 public enum GoogleDocsError: LocalizedError, Equatable {

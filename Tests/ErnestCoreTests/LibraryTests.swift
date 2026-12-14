@@ -2,6 +2,20 @@ import Foundation
 import Testing
 @testable import ErnestCore
 
+@Test func historyOnlyCollapsesAdjacentDuplicatesWithinEachStack() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let page = try library.create(markdown: "B")
+    let a = ["text": "A"]
+    let b = ["text": "B"]
+    try library.save(page, markdown: "B", previous: nil,
+                     sidecars: ["undo": [a, b, b, a], "redo": [a, a]])
+    let reopened = try library.read(page)
+    #expect(reopened["undo"] as? [[String: String]] == [a, b, a])
+    #expect(reopened["redo"] as? [[String: String]] == [a])
+}
+
 @Test func editsToAnExternallyMovedPageAreRecovered() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

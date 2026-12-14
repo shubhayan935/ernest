@@ -33,9 +33,17 @@ public final class SearchIndex {
 
     deinit { sqlite3_close(db) }
 
-    public func rebuild(_ library: Library) {
-        sqlite3_exec(db, "DELETE FROM documents", nil, nil, nil)
-        for page in library.pages() { update(page, library: library) }
+    @discardableResult
+    public func rebuild(_ library: Library) -> [String: Date] {
+        let pages = library.pages()
+        sqlite3_exec(db, "BEGIN; DELETE FROM documents", nil, nil, nil)
+        for page in pages { update(page, library: library) }
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        if query("PRAGMA user_version").first == "0",
+           sqlite3_exec(db, "VACUUM", nil, nil, nil) == SQLITE_OK {
+            sqlite3_exec(db, "PRAGMA user_version = 1", nil, nil, nil)
+        }
+        return Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0.edited) })
     }
 
     public func updateChangedPages(_ pages: [Page], library: Library, indexedAt: inout [String: Date]) {
@@ -48,8 +56,9 @@ public final class SearchIndex {
 
     public func update(_ page: Page, library: Library) {
         query("DELETE FROM documents WHERE page=?", [page.id])
-        guard let doc = try? library.read(page.id), let markdown = doc["markdown"] as? String else { return }
+        guard let doc = try? library.indexDocument(page.id), let markdown = doc["markdown"] as? String else { return }
         func add(_ kind: String, _ title: String, _ passage: String, state: String? = nil, author: String? = nil) {
+            guard kind == "page" || !passage.isEmpty else { return }
             let hit = SearchHit(page: page.id, kind: kind, title: title, passage: passage, edited: page.edited, created: page.created, state: state, author: author)
             if let data = try? JSONEncoder().encode(hit), let payload = String(data: data, encoding: .utf8) {
                 query("INSERT INTO documents VALUES (?, ?, ?)", [page.id, payload, title + " " + passage])
@@ -57,7 +66,7 @@ public final class SearchIndex {
         }
         add("page", page.title, "")
         for line in markdown.split(separator: "\n") {
-            let text = String(line).trimmingCharacters(in: .whitespaces)
+            let text = searchableText(String(line))
             if let marker = text.range(of: #"^[-+*] \[[ xX]\] "#, options: .regularExpression) {
                 add("todo", page.title, String(text[marker.upperBound...]), state: text.contains("[ ]") ? "open" : "done")
             } else if text.hasPrefix("#") {
@@ -68,13 +77,28 @@ public final class SearchIndex {
         }
         for comment in doc["comments"] as? [[String: Any]] ?? [] {
             let messages = [comment["text"] as? String ?? ""] + (comment["replies"] as? [String] ?? [])
-            add("comment", page.title, messages.joined(separator: " "), author: comment["author"] as? String ?? "me")
+            add("comment", page.title, searchableText(messages.joined(separator: " ")), author: comment["author"] as? String ?? "me")
         }
         for canvas in (doc["canvases"] as? [String: Any] ?? [:]).values {
             for node in (canvas as? [String: Any])?["nodes"] as? [[String: Any]] ?? [] {
-                if let label = (node["data"] as? [String: Any])?["label"] as? String { add("canvas", page.title, label) }
+                if let label = (node["data"] as? [String: Any])?["label"] as? String { add("canvas", page.title, searchableText(label)) }
             }
         }
+    }
+
+    private static let imageTargets = try! NSRegularExpression(
+        pattern: #"!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<[^>\n]*>|(?:\\.|\([^()\n]*\)|[^()\s])*)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)"#)
+    private static let dataURLs = try! NSRegularExpression(pattern: #"(?i)(?<![\w])data:[^\s<>"'`\])]+"#)
+
+    private func searchableText(_ text: String) -> String {
+        var result = text
+        if result.range(of: "data:", options: .caseInsensitive) != nil {
+            result = Self.dataURLs.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
+        }
+        if result.contains("![") {
+            result = Self.imageTargets.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "$1")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private let entityPattern = /&(#(?:[0-9]+|[xX][0-9a-fA-F]+)|[A-Za-z][A-Za-z0-9]+);/

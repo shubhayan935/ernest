@@ -6,6 +6,26 @@ import { ReactNodeViewRenderer } from '@tiptap/react'
 import { CanvasView } from './Canvas'
 import { markdownExtensions } from './markdown'
 import { annotationExtensions, loadAnnotatedMarkdown } from './annotations'
+import { imageDisplayURL } from './imageAssets'
+
+const LocalImage = Image.extend({
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('img')
+      function update(image) {
+        if (image.type !== node.type) return false
+        for (const key of ['src', 'alt', 'title', 'width', 'height']) {
+          const value = key === 'src' ? imageDisplayURL(image.attrs.src) : image.attrs[key]
+          if (value == null) dom.removeAttribute(key)
+          else if (dom.getAttribute(key) !== String(value)) dom.setAttribute(key, value)
+        }
+        return true
+      }
+      update(node)
+      return { dom, update }
+    }
+  },
+})
 
 const Canvas = Node.create({
   name: 'canvas',
@@ -48,7 +68,7 @@ const Callout = Node.create({
 export const extensions = [
   ...markdownExtensions,
   ...annotationExtensions,
-  Image.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
+  LocalImage.configure({ allowBase64: true }), TaskList, TaskItem.configure({ nested: true }), Canvas, Callout,
 ]
 
 export function loadSnapshot(editor, value) {

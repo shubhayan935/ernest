@@ -220,13 +220,15 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        if action.navigationType == .linkActivated, let url = action.request.url,
-           ["https", "http", "mailto"].contains(url.scheme ?? "") {
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
-        } else {
-            decisionHandler(action.request.url?.isFileURL == true && action.navigationType == .other ? .allow : .cancel)
+        if action.navigationType == .linkActivated, let url = action.request.url {
+            openExternalURL(url)
         }
+        decisionHandler(action.request.url?.isFileURL == true && action.navigationType == .other ? .allow : .cancel)
+    }
+
+    private func openExternalURL(_ url: URL) {
+        guard ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -496,7 +498,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "closeWindow": web.window?.performClose(nil)
         case "reveal": NSWorkspace.shared.open(library.root)
         case "openURL":
-            if let url = URL(string: text), ["https", "http", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+            if let url = URL(string: text) { openExternalURL(url) }
         default: break
         }
         return NSNull()

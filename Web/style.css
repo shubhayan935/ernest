@@ -354,10 +354,12 @@ kbd{display:inline-flex;align-items:center;justify-content:center;background:var
 .link-preview[data-interactive]{pointer-events:auto}
 .link-preview img{display:block;width:260px;max-width:100%;height:min(136px,30vh);object-fit:cover;border-radius:5px;margin-bottom:6px}
 .link-preview-row{display:flex;align-items:center;gap:6px}
-.link-preview-text{min-width:0}
+.link-preview-text{position:relative;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
 .link-preview-text strong,.link-preview-text span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .link-preview-text strong+span{color:var(--text2)}
+.link-preview-text .doc-link-tooltip{display:none;position:absolute;inset:0;align-items:center;background:var(--bg);pointer-events:none}
+.link-preview-row:has(.doc-link-button:focus-visible) .doc-link-tooltip{display:flex}
 .doc-link-button{display:inline-flex;flex:none;align-items:center;gap:5px;height:22px;min-width:22px;justify-content:center;padding:0 5px;border-radius:5px;font:inherit;color:var(--text2)}
 .doc-link-button:disabled .google-docs-logo{animation:update-fade 1.2s infinite}
-@media(hover:hover) and (pointer:fine){.doc-link-button:not(:disabled):hover{background:var(--hover)}}
+@media(hover:hover) and (pointer:fine){.doc-link-button:not(:disabled):hover{background:var(--hover)}.link-preview-row:has(.doc-link-button:hover) .doc-link-tooltip{display:flex}}
 @media(prefers-reduced-motion:reduce){.doc-link-button:disabled .google-docs-logo{animation:none}}

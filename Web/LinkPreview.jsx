@@ -42,9 +42,10 @@ export function LinkPreview({ link, pageTitle, card, writing, importing, onImpor
       <div className="link-preview-text">
         {metadata?.title && <strong>{metadata.title}</strong>}
         <span>{page ? (pageTitle || names(page).at(-1)) : href}</span>
+        {googleDoc && !importing && <span className="doc-link-tooltip" aria-hidden="true">Import as subpage</span>}
       </div>
       {googleDoc && <button className="doc-link-button" disabled={!!importing}
-        aria-label="Import as subpage" data-tooltip={importing ? undefined : 'Import as subpage'}
+        aria-label="Import as subpage"
         onMouseDown={event => event.preventDefault()} onClick={() => onImport(href)}>
         <GoogleDocsLogo size={14} />{importing === href && <span>Importing…</span>}
       </button>}

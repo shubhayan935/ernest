@@ -36,11 +36,12 @@ public struct GoogleLink: Equatable, Sendable {
 }
 
 public enum LibraryError: LocalizedError {
-    case invalidPage, conflict
+    case invalidPage, conflict, occupiedPage
     public var errorDescription: String? {
         switch self {
         case .invalidPage: "This page is no longer available."
         case .conflict: "The page changed on disk. Reopen it before saving."
+        case .occupiedPage: "A page already uses that location. Move it before undoing this change."
         }
     }
 }
@@ -346,9 +347,16 @@ public struct Library {
 
     public func setTodo(_ id: String, _ todo: Bool) throws {
         let file = try url(id)
+        guard fm.fileExists(atPath: file.path) else { throw LibraryError.invalidPage }
         var value = metadata(file)
         value["todo"] = todo
         try saveMetadata(value, file)
+    }
+
+    public func isTodo(_ id: String) throws -> Bool {
+        let file = try url(id)
+        guard fm.fileExists(atPath: file.path) else { throw LibraryError.invalidPage }
+        return metadata(file)["todo"] as? Bool ?? false
     }
 
     public func googleLink(_ id: String) -> GoogleLink? {
@@ -386,6 +394,31 @@ public struct Library {
         return try move(file, to: availableFile(in: file.deletingLastPathComponent(), title: title))
     }
 
+    public func rename(_ id: String, to destination: String) throws -> String {
+        let file = try url(id)
+        let target = try url(destination)
+        guard fm.fileExists(atPath: file.path),
+              file.deletingLastPathComponent() == target.deletingLastPathComponent() else { throw LibraryError.invalidPage }
+        if id == destination { return id }
+        guard pageFiles(for: target).allSatisfy({ !fm.fileExists(atPath: $0.path) }) else { throw LibraryError.occupiedPage }
+        return try move(file, to: target)
+    }
+
+    public func restore(_ id: String, fromTrash bundle: URL) throws {
+        let file = try url(id)
+        let directory = file.deletingLastPathComponent()
+        let contents = try fm.contentsOfDirectory(at: bundle, includingPropertiesForKeys: nil)
+        let trashedFile = bundle.appendingPathComponent(file.lastPathComponent)
+        let items = pageFiles(for: trashedFile).filter { fm.fileExists(atPath: $0.path) }
+        guard fm.fileExists(atPath: trashedFile.path), Set(contents.map(\.path)) == Set(items.map(\.path))
+        else { throw LibraryError.invalidPage }
+        let targets = items.map { directory.appendingPathComponent($0.lastPathComponent) }
+        guard (targets + pageFiles(for: file)).allSatisfy({ !fm.fileExists(atPath: $0.path) })
+        else { throw LibraryError.occupiedPage }
+        try moveItems(Array(zip(items, targets)))
+        _ = rmdir(bundle.path)
+    }
+
     @discardableResult
     public func remove(_ id: String) throws -> URL? {
         let file = try url(id)
@@ -398,8 +431,7 @@ public struct Library {
         try fm.createDirectory(at: bundle, withIntermediateDirectories: false)
         var completed: [(from: URL, to: URL)] = []
         do {
-            for item in [file, sidecar(file), file.deletingPathExtension()] + canvasFiles(for: file)
-                where fm.fileExists(atPath: item.path) {
+            for item in pageFiles(for: file) where fm.fileExists(atPath: item.path) {
                 let destination = bundle.appendingPathComponent(item.lastPathComponent)
                 try fm.moveItem(at: item, to: destination)
                 completed.append((item, destination))
@@ -442,13 +474,20 @@ public struct Library {
     }
 
     private func move(_ file: URL, to target: URL) throws -> String {
-        let data = metadata(file)
-        var completed: [(from: URL, to: URL)] = []
+        let canvases = canvasFiles(for: file).map { canvas in
+            let suffix = canvas.lastPathComponent.dropFirst(file.lastPathComponent.count + 1)
+            return (canvas, target.deletingLastPathComponent().appendingPathComponent(".\(target.lastPathComponent)\(suffix)"))
+        }
         let files = [(file, target), (sidecar(file), sidecar(target)), (file.deletingPathExtension(), target.deletingPathExtension())]
-            + (data["canvasIDs"] as? [String] ?? []).filter { UUID(uuidString: $0) != nil }
-                .map { (canvasFile(file, $0), canvasFile(target, $0)) }
+            + canvases
+        try moveItems(files.filter { fm.fileExists(atPath: $0.0.path) })
+        return String(target.path.dropFirst(root.path.count + 1))
+    }
+
+    private func moveItems(_ items: [(URL, URL)]) throws {
+        var completed: [(from: URL, to: URL)] = []
         do {
-            for (from, to) in files where fm.fileExists(atPath: from.path) {
+            for (from, to) in items {
                 try fm.moveItem(at: from, to: to)
                 completed.append((from, to))
             }
@@ -456,15 +495,21 @@ public struct Library {
             for (from, to) in completed.reversed() { try? fm.moveItem(at: to, to: from) }
             throw error
         }
-        return String(target.path.dropFirst(root.path.count + 1))
+    }
+
+    private func pageFiles(for file: URL) -> [URL] {
+        [file, sidecar(file), file.deletingPathExtension()] + canvasFiles(for: file)
     }
 
     private func canvasFiles(for file: URL) -> [URL] {
         let prefix = ".\(file.lastPathComponent).canvas-"
         let directory = file.deletingLastPathComponent()
+        let caseSensitive = (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
+            .volumeSupportsCaseSensitiveNames != false
         return ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).filter { item in
             let name = item.lastPathComponent
-            return name.hasPrefix(prefix) && name.hasSuffix(".json")
+            let matches = caseSensitive ? name.hasPrefix(prefix) : name.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+            return matches && name.hasSuffix(".json")
                 && UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(5))) != nil
         }
     }

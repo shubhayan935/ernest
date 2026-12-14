@@ -1,4 +1,18 @@
+import { ReplaceStep } from '@tiptap/pm/transform'
+
 const encoder = new TextEncoder()
+
+export function isTypingChange(transaction) {
+  if (transaction.getMeta('uiEvent') || transaction.steps.length !== 1) return false
+  const [step] = transaction.steps
+  if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) return false
+  const from = transaction.before.resolve(step.from), to = transaction.before.resolve(step.to)
+  if (!from.sameParent(to) || !from.parent.isTextblock) return false
+  let textOnly = true
+  step.slice.content.forEach(node => { textOnly &&= node.isText })
+  from.parent.nodesBetween(from.parentOffset, to.parentOffset, node => { textOnly &&= node.isText })
+  return textOnly
+}
 
 export function recordEdit(session, now) {
   session.dirty = true

@@ -25,4 +25,6 @@ test('dropdown aligns with its trigger and stays within the viewport', () => {
     { left: 80, top: 58, maxHeight: 90 })
   assert.deepEqual(dropdownPosition({ right: 80, top: 160, bottom: 184 }, 120, 260, 300, 200),
     { left: 8, top: 8, maxHeight: 148 })
+  assert.deepEqual(dropdownPosition({ left: 95, right: 165, top: 30, bottom: 54 }, 120, 90, 200, 200, 'start'),
+    { left: 72, top: 58, maxHeight: 90 })
 })

@@ -14,20 +14,20 @@ export function dropdownIndex(options, current, key, query = key) {
   return current
 }
 
-export function dropdownPosition(anchor, width, height, viewportWidth, viewportHeight) {
+export function dropdownPosition(anchor, width, height, viewportWidth, viewportHeight, align) {
   const inset = 8, gap = 4
   const below = Math.max(0, viewportHeight - anchor.bottom - gap - inset)
   const above = Math.max(0, anchor.top - gap - inset)
   const down = height <= below || below >= above
   const maxHeight = Math.min(height, down ? below : above)
   return {
-    left: Math.max(inset, Math.min(anchor.right - width, viewportWidth - width - inset)),
+    left: Math.max(inset, Math.min(align === 'start' ? anchor.left : anchor.right - width, viewportWidth - width - inset)),
     top: down ? anchor.bottom + gap : anchor.top - gap - maxHeight,
     maxHeight,
   }
 }
 
-export function createDropdown(label, change) {
+export function createDropdown(label, change, { placeholder = '', align } = {}) {
   const element = document.createElement('div')
   const control = document.createElement('button')
   const list = document.createElement('div')
@@ -63,8 +63,8 @@ export function createDropdown(label, change) {
     const anchor = control.getBoundingClientRect()
     list.style.minWidth = anchor.width + 'px'
     list.style.maxHeight = ''
-    const { width, height } = list.getBoundingClientRect()
-    const position = dropdownPosition(anchor, width, height, innerWidth, innerHeight)
+    const { offsetWidth: width, offsetHeight: height } = list
+    const position = dropdownPosition(anchor, width, height, innerWidth, innerHeight, align)
     Object.assign(list.style, { left: position.left + 'px', top: position.top + 'px', maxHeight: position.maxHeight + 'px' })
   }
   function clear() {
@@ -159,7 +159,7 @@ export function createDropdown(label, change) {
         }))
       }
       selected = options.findIndex(([id]) => id === value)
-      control.textContent = options[selected]?.[1] ?? ''
+      control.textContent = options[selected]?.[1] ?? placeholder
       Array.from(list.children).forEach((option, index) => option.setAttribute('aria-selected', String(index === selected)))
     },
     destroy: close,

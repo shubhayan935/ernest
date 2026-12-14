@@ -42,6 +42,19 @@ export const commands = [
 ]
 export const vectors = entries => entries.map(([title, description, , , , alternatives]) => [title, description, ...alternatives].filter(Boolean))
 
+export const blockCommands = {
+  block0: chain => chain.setParagraph(),
+  block1: chain => chain.toggleHeading({ level: 1 }),
+  block2: chain => chain.toggleHeading({ level: 2 }),
+  block3: chain => chain.toggleHeading({ level: 3 }),
+  block4: chain => chain.toggleTaskList(),
+  block5: chain => chain.toggleBulletList(),
+  block6: chain => chain.toggleOrderedList(),
+  block7: chain => chain.toggleBlockquote(),
+  block8: chain => chain.toggleCodeBlock(),
+  block9: chain => chain.toggleWrap('callout'),
+}
+
 export function searchCommand(overlay, editor) {
   if (overlay === 'search') return 'close'
   if (!editor || editor.state.selection.empty) return 'open'

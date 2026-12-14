@@ -6,7 +6,7 @@ import { native } from './bridge'
 import { canAnchorComment } from './annotations'
 import { blockElements, installBlockDrag } from './blockDrag'
 import { extensions, loadSnapshot } from './extensions'
-import { blocks, commands, searchCommand, vectors } from './commands'
+import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
@@ -16,7 +16,7 @@ import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
 import { Icon } from './icons'
-import { observeSelectionToolbar } from './selectionToolbar'
+import { blockStyles, convertBlockStyle, isMathBlockSelection, observeSelectionToolbar, selectedBlockStyle } from './selectionToolbar'
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
 import { GoogleDocsLogo } from './GoogleDocs'
 import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
@@ -212,6 +212,7 @@ function App() {
   }, [editor])
 
   const toolbarSelection = !overlay && !slash && !menu && selection
+  const mathToolbar = isMathBlockSelection(toolbarSelection)
   useLayoutEffect(() => {
     if (!editor || !toolbarSelection) return
     return observeSelectionToolbar(editor.view, selectionToolbar.current, [
@@ -296,7 +297,7 @@ function App() {
     }
     const currentSelection = editor.state.selection
     const { from, to, empty, $from } = currentSelection
-    setSelection(!empty && currentSelection instanceof TextSelection ? currentSelection : null)
+    setSelection(isMathBlockSelection(currentSelection) || (!empty && currentSelection instanceof TextSelection) ? currentSelection : null)
     if (empty && $from.parent.isTextblock && $from.parent.type.name !== 'codeBlock') {
       const start = Math.max(0, $from.parentOffset - 57)
       const text = $from.parent.textBetween(start, $from.parentOffset, undefined, '\ufffc')
@@ -784,14 +785,9 @@ function App() {
       case 'link': setLink(); break
       case 'highlight': chain().toggleHighlight({ color: 'var(--tint-3)' }).run(); break
       case 'clear': chain().unsetAllMarks().clearNodes().run(); break
-      case 'block0': chain().setParagraph().run(); break
-      case 'block1': case 'block2': case 'block3': chain().toggleHeading({ level: Number(action.at(-1)) }).run(); break
-      case 'block4': chain().toggleTaskList().run(); break
-      case 'block5': chain().toggleBulletList().run(); break
-      case 'block6': chain().toggleOrderedList().run(); break
-      case 'block7': chain().toggleBlockquote().run(); break
-      case 'block8': chain().toggleCodeBlock().run(); break
-      case 'block9': chain().toggleWrap('callout').run(); break
+      case 'block0': case 'block1': case 'block2': case 'block3': case 'block4':
+      case 'block5': case 'block6': case 'block7': case 'block8': case 'block9':
+        blockCommands[action](chain()).run(); break
       case 'divider': chain().setHorizontalRule().run(); break
       case 'mathBlock': chain().insertContent({ type: 'mathBlock' }).run(); break
       case 'canvas': chain().insertContent({ type: 'canvas', attrs: { id: crypto.randomUUID() } }).run(); break
@@ -1258,7 +1254,7 @@ function App() {
       </div>
       <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
       <main ref={scroller} className="scroll" onScroll={() => {
-        if (selection) setSelection(null)
+        if (selection && !isMathBlockSelection(selection)) setSelection(null)
         if (slash) setSlash(null)
         if (docLink && !importing) setDocLink(null)
       }}>
@@ -1339,12 +1335,17 @@ function App() {
     <div ref={tooltip} className="hover-tooltip" aria-hidden="true" hidden />
     {menu && <ContextMenu menu={menu} dismiss={() => setMenu(null)} />}
     {toolbarSelection && <div className="selection-toolbar" ref={selectionToolbar} onMouseDown={e => e.preventDefault()}>
-      <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
-      <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
-      <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
-      <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
-      <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
-      <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
+      <Dropdown label="Block style" options={blockStyles} value={selectedBlockStyle(editor.state)}
+        placeholder="Block style" align="start"
+        change={value => convertBlockStyle(editor, value, { scroller: typewriter ? null : scroller.current })} />
+      {!mathToolbar && <>
+        <Button label="Bold" onClick={() => doRun('bold')}><b>B</b></Button>
+        <Button label="Italic" onClick={() => doRun('italic')}><i>I</i></Button>
+        <Button label="Underline" onClick={() => doRun('underline')}><u>U</u></Button>
+        <Button label="Highlight colors" onClick={() => setOverlay('highlightColors')}>◒</Button>
+        <Button icon="link" label="Hyperlink" onClick={() => doRun('link')} />
+        <Button icon="comment" label="Comment" onClick={() => doRun('comment')} />
+      </>}
     </div>}
     {slash && !overlay && <div ref={slashMenu} className="slash-menu" role="listbox" aria-label="Slash commands">
       <div className="result-label">{slash.query ? 'Best matches' : 'Blocks'}</div>

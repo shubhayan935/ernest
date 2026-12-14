@@ -20,11 +20,25 @@ export function editorLinkTarget(target) {
   return /^(https?:|mailto:)/i.test(href) ? { href } : null
 }
 
-export function linkPreviewPosition(anchor, card, viewport) {
-  const left = Math.max(8, Math.min(anchor.left, viewport.innerWidth - card.offsetWidth - 8))
+export function linkPreviewPosition(anchor, card, viewport, links = []) {
+  const { offsetWidth: width, offsetHeight: height } = card
+  const maxLeft = viewport.innerWidth - width - 8
+  const maxTop = viewport.innerHeight - height - 8
+  const left = Math.max(8, Math.min(anchor.left, maxLeft))
   const below = anchor.bottom + 6
-  const above = anchor.top - 6 - card.offsetHeight
-  return { left, top: viewport.innerHeight - below >= anchor.top ? below : above }
+  const above = anchor.top - 6 - height
+  const top = Math.max(8, Math.min(anchor.top, maxTop))
+  const candidates = [
+    { left, top: below },
+    { left, top: above },
+    { left: anchor.right + 12, top },
+    { left: anchor.left - width - 12, top },
+  ].filter(point => point.left >= 8 && point.left <= maxLeft && point.top >= 8 && point.top <= maxTop)
+  const overlaps = point => links.reduce((area, rect) => area +
+    Math.max(0, Math.min(point.left + width, rect.right) - Math.max(point.left, rect.left)) *
+    Math.max(0, Math.min(point.top + height, rect.bottom) - Math.max(point.top, rect.top)), 0)
+  return candidates.reduce((best, point) => !best || overlaps(point) < overlaps(best) ? point : best, null)
+    ?? { left, top }
 }
 
 export function observeEditorLinkHover(dom, card, show) {

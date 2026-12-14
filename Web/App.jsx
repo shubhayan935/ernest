@@ -1420,7 +1420,7 @@ function App() {
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
     {hoveredLink && <LinkPreview key={hoveredLink.page ?? hoveredLink.href} link={hoveredLink}
-      pageTitle={pages.find(page => page.id === hoveredLink.page)?.title} card={linkPreviewCard}
+      pageTitle={pages.find(page => page.id === hoveredLink.page)?.title} card={linkPreviewCard} writing={writing}
       importing={importing} onImport={href => importGoogleDoc(href, true).catch(() => {})} />}
     <div className="update-anchor">
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}

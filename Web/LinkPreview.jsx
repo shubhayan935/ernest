@@ -19,7 +19,7 @@ function fetchPreview(href) {
   return previews.get(href)
 }
 
-export function LinkPreview({ link, pageTitle, card, importing, onImport }) {
+export function LinkPreview({ link, pageTitle, card, writing, importing, onImport }) {
   const [metadata, setMetadata] = useState(null)
   const { href, page, bounds } = link
   const googleDoc = isGoogleDocLink(href)
@@ -31,9 +31,10 @@ export function LinkPreview({ link, pageTitle, card, importing, onImport }) {
   }, [href])
 
   useLayoutEffect(() => {
-    const { left, top } = linkPreviewPosition(bounds, card.current, window)
+    const links = Array.from(writing.current?.querySelectorAll('a[href]') ?? [], anchor => [...anchor.getClientRects()]).flat()
+    const { left, top } = linkPreviewPosition(bounds, card.current, window, links)
     Object.assign(card.current.style, { left: left + 'px', top: top + 'px' })
-  }, [bounds, card, metadata, importing, pageTitle])
+  }, [bounds, card, writing, metadata, importing, pageTitle])
 
   return <div ref={card} className="link-preview" data-interactive={googleDoc ? '' : undefined}>
     {metadata?.image && <img src={metadata.image} alt="" />}

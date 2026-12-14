@@ -110,6 +110,16 @@ test('positions the link preview away from the nearest vertical edge and inside 
   assert.deepEqual(linkPreviewPosition({ left: 512, top: 370, bottom: 390 }, card, viewport), { left: 332, top: 204 })
 })
 
+test('flips or moves the preview beside the anchor to avoid nearby links', () => {
+  const viewport = { innerWidth: 600, innerHeight: 400 }
+  const card = { offsetWidth: 260, offsetHeight: 40 }
+  const anchor = { left: 100, right: 180, top: 100, bottom: 120 }
+  const below = { left: 100, right: 160, top: 132, bottom: 152 }
+  const above = { left: 100, right: 160, top: 68, bottom: 88 }
+  assert.deepEqual(linkPreviewPosition(anchor, card, viewport, [below]), { left: 100, top: 54 })
+  assert.deepEqual(linkPreviewPosition(anchor, card, viewport, [above, below]), { left: 192, top: 100 })
+})
+
 test('inline math linked by the editor opens its link instead of entering math editing', t => {
   const editor = new Editor({ extensions: markdownExtensions, content: '$x$', contentType: 'markdown' })
   t.after(() => editor.destroy())

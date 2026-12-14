@@ -25,6 +25,11 @@ test('clicking an Ernest page link opens the decoded page in the editor', () => 
   })
 })
 
+test('Command-click follows a link even with an existing selection', () => {
+  const href = 'https://example.com'
+  assert.deepEqual(click(href, { metaKey: true }, false), { opened: [['url', href]], prevented: true })
+})
+
 test('editor selection and editing modifier clicks never follow links', () => {
   const href = 'https://example.com'
   const blocked = { opened: [], prevented: true }

@@ -19,7 +19,8 @@ export function editorLinkTarget(target) {
 export function handleEditorLinkClick(view, event, openPage, openURL) {
   if (event.defaultPrevented || !anchorAt(event.target)) return false
   event.preventDefault()
-  if (event.button !== 0 || event.altKey || event.shiftKey || event.ctrlKey || !view.state.selection.empty) return true
+  if (event.button !== 0 || event.altKey || event.shiftKey || event.ctrlKey) return true
+  if (!event.metaKey && !view.state.selection.empty) return true
   const link = editorLinkTarget(event.target)
   if (link?.page) openPage(link.page)
   else if (link?.href) openURL(link.href)

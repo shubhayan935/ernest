@@ -192,7 +192,7 @@ function App() {
         return true
       },
       handleClick(_view, _pos, event) {
-        if (!event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return false
+        if (!event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return event.metaKey
         const mark = event.target.closest('[data-thread]')
         if (mark) {
           selectComment(mark.dataset.thread, 'marker')

@@ -11,7 +11,7 @@ import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
-import { editorCommentThread, editorLinkTarget, handleEditorLinkClick } from './editorLinks'
+import { editorCommentThread, handleEditorLinkClick, handleEditorLinkDOMClick } from './editorLinks'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { createPageHistory } from './pageHistory'
@@ -157,6 +157,12 @@ function App() {
     tabPositions.current = null
   }, [tabs, tabPreview])
 
+  function followLink(event) {
+    return handleEditorLinkClick(event, app.current.commentPaneOpen,
+      id => app.current.open(id).catch(() => {}),
+      href => app.current.send('openURL', { text: href }).catch(() => {}))
+  }
+
   const editor = useEditor({
     extensions,
     content: '',
@@ -164,10 +170,8 @@ function App() {
     editorProps: {
       attributes: { spellcheck: 'true', 'aria-label': 'Page body' },
       handleDOMEvents: {
-        click(view, event) {
-          return handleEditorLinkClick(view, event, app.current.commentPaneOpen,
-            id => app.current.open(id).catch(() => {}),
-            href => app.current.send('openURL', { text: href }).catch(() => {}))
+        click(_view, event) {
+          return handleEditorLinkDOMClick(event, followLink)
         },
       },
       handleKeyDown(view, event) { return app.current.editorKey?.(view, event) ?? false },
@@ -191,12 +195,9 @@ function App() {
         files.forEach(file => app.current.addImage(file))
         return true
       },
-      handleClick(view, _pos, event) {
+      handleClick(_view, _pos, event) {
+        if (followLink(event)) return true
         const thread = editorCommentThread(event.target)
-        if ((event.metaKey || (thread && !app.current.commentPaneOpen)) &&
-          !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) {
-          return event.metaKey || view.state.selection.empty
-        }
         if (thread) { selectComment(thread, 'marker'); setShowComments(true); return true }
         return false
       },

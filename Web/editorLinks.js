@@ -8,7 +8,7 @@ export function editorCommentThread(target) {
   return target?.closest?.('[data-thread]')?.dataset.thread
 }
 
-export function editorLinkTarget(target) {
+function editorLinkTarget(target) {
   const href = anchorAt(target)?.getAttribute('href')
   if (!href) return null
   if (href.startsWith(pagePrefix)) {
@@ -20,13 +20,19 @@ export function editorLinkTarget(target) {
   return /^(https?:|mailto:)/i.test(href) ? { href } : null
 }
 
-export function handleEditorLinkClick(view, event, commentPaneOpen, openPage, openURL) {
-  if (event.defaultPrevented || !anchorAt(event.target)) return false
-  event.preventDefault()
-  if (event.button !== 0 || event.altKey || event.shiftKey || event.ctrlKey) return true
-  if (!event.metaKey && (!view.state.selection.empty || (commentPaneOpen && editorCommentThread(event.target)))) return true
+export function handleEditorLinkClick(event, commentPaneOpen, openPage, openURL) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.shiftKey || event.ctrlKey) return false
+  if (!event.metaKey && commentPaneOpen && editorCommentThread(event.target)) return false
   const link = editorLinkTarget(event.target)
-  if (link?.page) openPage(link.page)
-  else if (link?.href) openURL(link.href)
+  if (!link) return false
+  if (link.page) openPage(link.page)
+  else openURL(link.href)
+  return true
+}
+
+export function handleEditorLinkDOMClick(event, followLink) {
+  if (event.defaultPrevented || !anchorAt(event.target)) return false
+  if (event.detail === 0) followLink(event)
+  event.preventDefault()
   return true
 }

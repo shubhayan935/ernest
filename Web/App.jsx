@@ -181,7 +181,7 @@ function App() {
       },
       handleClick(_view, _pos, event) {
         const mark = event.target.closest('[data-thread]')
-        if (mark) { selectComment(mark.dataset.thread); setShowComments(true); return true }
+        if (mark) { selectComment(mark.dataset.thread, true); setShowComments(true); return true }
         const anchor = event.target.closest('a[href]')
         if (anchor && event.metaKey) {
           const href = anchor.getAttribute('href')

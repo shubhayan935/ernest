@@ -44,6 +44,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     private var restartingForUpdate = false
     private var statusItem: NSStatusItem?
     private var todoPage: String?
+    private var trashedPages: [UUID: (id: String, bundle: URL, pin: String?)] = [:]
     private var hints: [String: Hint] = [:]
     private var indexedAt: [String: Date] = [:]
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
@@ -370,7 +371,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             return result
         case "create": return try library.create(title: params["title"] as? String ?? "Untitled", parent: params["parent"] as? String)
         case "rename":
-            let target = try library.rename(page, title: text)
+            let target: String
+            if let destination = params["destination"] as? String {
+                target = try library.rename(page, to: destination)
+            } else {
+                target = try library.rename(page, title: text)
+            }
+            guard target != page else { return target }
             if let pinned = todoPage {
                 let prefix = String(page.dropLast(3)) + "/"
                 if pinned == page {
@@ -385,19 +392,46 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             googleSync.moved(page, to: target)
             return target
         case "trash":
-            try library.remove(page)
-            if todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true { todoPage = nil; rebuildStatus() }
+            let bundle = try library.remove(page)
+            let pin = todoPage == page || todoPage?.hasPrefix(String(page.dropLast(3)) + "/") == true ? todoPage : nil
+            if pin != nil { todoPage = nil; rebuildStatus() }
             index.rebuild(library)
             googleSync.notify()
+            if let bundle {
+                let token = UUID()
+                trashedPages[token] = (page, bundle, pin)
+                return token.uuidString
+            }
             return NSNull()
+        case "restoreTrash":
+            guard let token = UUID(uuidString: text), let trash = trashedPages[token] else { throw LibraryError.invalidPage }
+            try library.restore(trash.id, fromTrash: trash.bundle)
+            trashedPages[token] = nil
+            if let pin = trash.pin, todoPage == nil { todoPage = pin; rebuildStatus() }
+            index.rebuild(library)
+            googleSync.notify()
+            return ["id": trash.id, "pin": todoPage as Any? ?? NSNull()]
         case "todo":
             let enabled = params["enabled"] as? Bool ?? false
-            try library.setTodo(page, enabled)
-            if !enabled && todoPage == page { todoPage = nil; rebuildStatus() }
+            let previous = try library.isTodo(page)
+            let wasPinned = todoPage == page
+            if previous != enabled {
+                try library.setTodo(page, enabled)
+                if !enabled && wasPinned { todoPage = nil; rebuildStatus() }
+                if enabled && todoPage == nil && params["restorePin"] as? Bool == true { todoPage = page; rebuildStatus() }
+            }
+            return ["previous": previous, "wasPinned": wasPinned, "pin": todoPage as Any? ?? NSNull()]
         case "pin":
-            todoPage = todoPage == page ? nil : page
+            let previous = todoPage
+            let next = params["enabled"] as? Bool ?? (todoPage != page)
+            if next {
+                guard try library.isTodo(page) else { throw LibraryError.invalidPage }
+                todoPage = page
+            } else {
+                todoPage = nil
+            }
             rebuildStatus()
-            return todoPage as Any? ?? NSNull()
+            return ["previous": previous as Any? ?? NSNull(), "pin": todoPage as Any? ?? NSNull()]
         case "rank":
             return index.rank(text, options: params["options"] as? [[String]] ?? [])
         case "search":

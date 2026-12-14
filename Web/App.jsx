@@ -11,7 +11,8 @@ import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
-import { compactHistory, recordEdit, takeEditTiming } from './saveHistory'
+import { createPageHistory } from './pageHistory'
+import { compactHistory, isTypingChange, recordEdit, takeEditTiming } from './saveHistory'
 import { showHoverTooltips } from './tooltips'
 import { colors, isPageOrChild, mapCommentRange, menuPosition, names, pageBreadcrumbs, parentOf, removePageFromTrail, reorderTabs, slashMenuPosition, snapshot, splitSearch, tabCycleTarget, todoDropPage } from './model'
 import { animatePositions, capturePositions } from './motion'
@@ -100,6 +101,8 @@ function App() {
   const hasCommentPane = composingComment || comments.length > 0
   const commentPaneOpen = composingComment || (!focus && showComments && hasCommentPane)
   const state = useRef({ id: '', past: [], future: [], comments: [], loading: false, current: null, closed: [], trail: [], trailIndex: -1, editAt: 0, opening: 0, findAt: -1, discardedHistory: new Map() })
+  const pageHistory = useRef(null)
+  pageHistory.current ??= createPageHistory()
   const app = useRef({})
   const titleInput = useRef(null)
   const feedbackInput = useRef(null)
@@ -209,6 +212,13 @@ function App() {
       setSelection(null)
       setSlash(null)
     })
+  }, [editor])
+
+  useEffect(() => {
+    if (!editor) return
+    const before = event => app.current.beforeEdit(event)
+    editor.on('beforeTransaction', before)
+    return () => { editor.off('beforeTransaction', before) }
   }, [editor])
 
   const toolbarSelection = !overlay && !slash && !menu && selection
@@ -330,6 +340,7 @@ function App() {
       if (timing.startsGroup) session.past = [...session.past.slice(-11), old]
       session.editAt = timing.last
       session.future = []
+      pageHistory.current.clearRedo()
     }
     if (changed) {
       if (old?.text !== value.text) session.markdown = value.text
@@ -421,13 +432,29 @@ function App() {
   function count() {
     if (editor) setWordCount(editor.getText().trim().split(/\s+/).filter(Boolean).length)
   }
+  function breakEditGroup() {
+    persist()?.catch(() => {})
+    state.current.editAt = 0
+  }
+  function beforeEdit({ transaction, nextState }) {
+    const session = state.current
+    if (!session.loading && !transaction.before.eq(nextState.doc) && !isTypingChange(transaction)) {
+      breakEditGroup()
+      session.isolateEdit = true
+    }
+  }
   function edit() {
     const session = state.current
     if (session.loading || !session.id) return
     const now = Date.now()
     recordEdit(session, now)
     clearTimeout(session.editTimer)
-    session.editTimer = setTimeout(() => persist()?.catch(() => {}), Math.min(300, Math.max(0, 1500 - (now - session.dirtySince))))
+    if (session.isolateEdit) {
+      session.isolateEdit = false
+      breakEditGroup()
+    } else {
+      session.editTimer = setTimeout(() => persist()?.catch(() => {}), Math.min(300, Math.max(0, 1500 - (now - session.dirtySince))))
+    }
     inspect()
     if (typewriter) {
       const coords = editor.view.coordsAtPos(editor.state.selection.from)
@@ -451,11 +478,11 @@ function App() {
     if (session.dirty) return !redo
     return Boolean(session.current && (redo ? session.future : session.past).length)
   }
-  function history(redo = false) {
+  function history(redo = false, focusEditor = true) {
     persist()?.catch(() => {})
     const session = state.current
     const from = redo ? session.future : session.past
-    if (!from.length) return
+    if (!session.id || !from.length) return false
     const to = redo ? session.past : session.future
     const canvasFocused = document.activeElement?.closest('.diagram')
     to.push(session.current)
@@ -464,7 +491,26 @@ function App() {
     session.editAt = 0
     session.dirty = true
     persist()?.catch(() => {})
-    if (!canvasFocused) editor.commands.focus()
+    if (focusEditor && !canvasFocused) editor.commands.focus()
+    return true
+  }
+  async function runHistory(redo, target) {
+    const session = state.current
+    if (target && target === titleInput.current) {
+      const draft = target.value !== names(session.id).at(-1)
+      if (draft || (redo && session.titleDraftUndone)) {
+        session.titleDraftUndone = document.execCommand(redo ? 'redo' : 'undo') && !redo
+        return
+      }
+    } else if (target?.closest('input, textarea, select')) {
+      document.execCommand(redo ? 'redo' : 'undo')
+      return
+    }
+    const inEditor = Boolean(target?.closest('.writing'))
+    await pageHistory.current.move(redo, () => {
+      persist()?.catch(() => {})
+      return inEditor && history(redo)
+    }, () => history(redo, false))
   }
 
   async function open(id, options = {}) {
@@ -491,7 +537,7 @@ function App() {
     }
     if (!id.startsWith('feedback/')) localStorage.setItem('lastPage', id)
     if (options.title) requestAnimationFrame(() => { titleInput.current?.focus(); titleInput.current?.setSelectionRange(0, titleInput.current.value.length) })
-    else {
+    else if (options.focus !== false) {
       scroller.current?.scrollTo(0, 0)
       editor.commands.focus('start')
     }
@@ -535,9 +581,12 @@ function App() {
     localStorage.setItem('openTabs', JSON.stringify(next))
   }
   async function create(parent = null) {
-    const id = await send('create', parent ? { parent } : {})
-    await refresh()
-    await open(id, { newTab: true, title: true })
+    await pageHistory.current.perform(async () => {
+      await flushEdits()
+      const id = await send('create', parent ? { parent } : {})
+      await refresh().then(() => open(id, { newTab: true, title: true })).catch(() => {})
+      return createdPageHistory(id)
+    })
   }
   async function rename() {
     const session = state.current
@@ -552,21 +601,32 @@ function App() {
   async function commitTitle(nextTitle) {
     const id = state.current.id
     if (!id || !nextTitle || names(id).at(-1) === nextTitle) return
+    await pageHistory.current.perform(async () => {
+      const next = await renamePage(id, { text: nextTitle })
+      if (next !== id) return {
+        undo: () => renamePage(next, { destination: id }),
+        redo: () => renamePage(id, { destination: next }),
+      }
+    })
+  }
+  async function renamePage(id, params) {
     await flushEdits()
-    if (id !== state.current.id) return
-    const next = await send('rename', { id, text: nextTitle })
-    if (next !== id) {
-      const replace = item => item === id ? next : item.startsWith(id.slice(0, -3) + '/') ? next.slice(0, -3) + item.slice(id.length - 3) : item
-      const session = state.current
-      session.id = next
-      session.trail = session.trail.map(replace)
-      assignTabs((session.tabs ?? []).map(replace))
-      setActive(next)
-      setTitle(names(next).at(-1))
-      if (pin) setPin(replace(pin))
-      localStorage.setItem('lastPage', next)
-      await refresh()
+    const next = await send('rename', { id, ...params })
+    if (next === id) return next
+    const replace = item => item === id ? next : isPageOrChild(item, id) ? next.slice(0, -3) + item.slice(id.length - 3) : item
+    const session = state.current
+    session.trail = session.trail.map(replace)
+    session.closed = session.closed.map(replace)
+    assignTabs((session.tabs ?? []).map(replace))
+    setPin(current => replace(current ?? ''))
+    if (isPageOrChild(session.id, id)) {
+      session.id = replace(session.id)
+      setActive(session.id)
+      setTitle(names(session.id).at(-1))
+      localStorage.setItem('lastPage', session.id)
     }
+    await refresh().catch(() => {})
+    return next
   }
   async function closeTab(id = active) {
     if (!id) return
@@ -589,33 +649,85 @@ function App() {
   }
   async function trashPage(id) {
     if (!id) return
+    await pageHistory.current.perform(async () => {
+      let token = await removePage(id)
+      if (token) return {
+        undo: () => restorePage(token),
+        redo: async () => { token = await removePage(id) },
+      }
+    })
+  }
+  function createdPageHistory(id) {
+    let token
+    return {
+      undo: async () => { token = await removePage(id) },
+      redo: () => restorePage(token),
+    }
+  }
+  async function restorePage(token) {
+    const { id, pin } = await send('restoreTrash', { text: token })
+    setPin(pin ?? '')
+    await refresh().then(() => open(id, { newTab: true, focus: false })).catch(() => {})
+  }
+  async function removePage(id) {
     const session = state.current
-    const current = session.id
     await flushEdits()
-    if (current !== session.id) return
-    await send('trash', { id })
-    const remaining = session.tabs.filter(tab => !isPageOrChild(tab, id))
+    const token = await send('trash', { id })
+    const remaining = (session.tabs ?? []).filter(tab => !isPageOrChild(tab, id))
     session.closed = session.closed.filter(tab => !isPageOrChild(tab, id))
     const { trail, index } = removePageFromTrail(session.trail, session.trailIndex, id)
     session.trail = trail
     session.trailIndex = index
-    if (pin && isPageOrChild(pin, id)) setPin('')
+    setPin(current => current && isPageOrChild(current, id) ? '' : current)
     if (isPageOrChild(session.id, id)) {
+      ++session.opening
       session.id = ''
-      setActive('')
+      session.current = null
+      session.past = []
+      session.future = []
+      setActive(''); setTitle('')
+      apply({ text: '' })
       editor.setEditable(false, false)
     }
     assignTabs(remaining)
-    const all = await refresh()
-    if (session.id) return
-    const next = trail[index] ?? remaining.at(-1) ?? all.find(item => !item.id.startsWith('feedback/'))?.id
-    if (next) await open(next, { newTab: true })
-    else await create()
+    await refresh().then(all => {
+      if (session.id) return
+      const next = trail[index] ?? remaining.at(-1) ?? all.find(item => !item.id.startsWith('feedback/'))?.id
+      if (next) return open(next, { newTab: true, focus: false })
+    }).catch(() => {})
+    return token
   }
   async function setTodo(id, enabled) {
-    await send('todo', { id, enabled })
-    if (!enabled) setPin(current => current === id ? '' : current)
-    await refresh()
+    await pageHistory.current.perform(async () => {
+      const { previous, wasPinned } = await applyTodo(id, enabled)
+      if (previous !== enabled) return {
+        undo: () => applyTodo(id, previous, wasPinned),
+        redo: () => applyTodo(id, enabled),
+      }
+    })
+  }
+  async function applyTodo(id, enabled, restorePin = false) {
+    breakEditGroup()
+    const result = await send('todo', { id, enabled, restorePin })
+    setPin(result.pin ?? '')
+    await refresh().catch(() => {})
+    return result
+  }
+  async function togglePin(id) {
+    await pageHistory.current.perform(async () => {
+      const { previous, pin } = await applyPin({ id })
+      await open(id).catch(() => {})
+      return {
+        undo: () => applyPin({ id: previous, enabled: Boolean(previous) }),
+        redo: () => applyPin({ id: pin, enabled: Boolean(pin) }),
+      }
+    })
+  }
+  async function applyPin(params) {
+    breakEditGroup()
+    const result = await send('pin', params)
+    setPin(result.pin ?? '')
+    return result
   }
 
   function updateComments(next) {
@@ -732,7 +844,6 @@ function App() {
     const session = state.current
     const target = document.activeElement
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-      if (['undo', 'redo'].includes(action)) { document.execCommand(action); return }
       if (action === 'plainPaste') { document.execCommand('paste'); return }
     }
     if (/^tab[1-9]$/.test(action)) { await open(Number(action.at(-1)) === 9 ? tabs.at(-1) : tabs[Number(action.at(-1)) - 1], { newTab: true }); return }
@@ -804,8 +915,7 @@ function App() {
       case 'moveDown': moveBlock('down'); break
       case 'checkItem': checkItem(); break
       case 'plainPaste': { const text = await send('pasteboard'); if (text) chain().insertContent({ type: 'text', text }).run(); break }
-      case 'undo': history(); break
-      case 'redo': history(true); break
+      case 'undo': case 'redo': await runHistory(action === 'redo', target); break
       case 'comment': draftComment(); break
       case 'comments':
         setShowComments(shown => !shown)
@@ -885,7 +995,7 @@ function App() {
     return false
   }
 
-  app.current = { edit, inspect, editorKey, addImage, send, open }
+  app.current = { beforeEdit, edit, inspect, editorKey, addImage, send, open }
   const callbacks = useRef({})
   callbacks.current = { doRun, reloadFromDisk, flushForQuit }
   useEffect(() => {
@@ -903,6 +1013,7 @@ function App() {
       if (id) await open(id, { newTab: true })
     }).catch(() => {})
     const command = e => callbacks.current.doRun(e.detail)
+    const historyKey = event => handleHistoryKey(event, callbacks.current.doRun)
     const openPage = e => {
       if (e.detail !== state.current.id) app.current.open(e.detail).catch(() => {})
     }
@@ -914,12 +1025,14 @@ function App() {
     window.addEventListener('ernest-google-conflict', googleConflict)
     const canvas = () => app.current.edit()
     window.addEventListener('ernest-command', command)
+    window.addEventListener('keydown', historyKey, true)
     window.addEventListener('ernest-open-page', openPage)
     window.addEventListener('ernest-reload', reload)
     window.addEventListener('ernest-flush', flush)
     editor.on('canvasUpdate', canvas)
     return () => {
       window.removeEventListener('ernest-command', command)
+      window.removeEventListener('keydown', historyKey, true)
       window.removeEventListener('ernest-open-page', openPage)
       window.removeEventListener('ernest-reload', reload)
       window.removeEventListener('ernest-flush', flush)
@@ -1238,7 +1351,7 @@ function App() {
                 onClick={() => setTodo(item.id, false).catch(() => {})}><Icon name="checkbox" size={19} /></button>
               <button type="button" className="side-page" draggable onDragStart={event => startPageDrag(event, item, true, event.currentTarget.parentElement)}
                 onDragEnd={endPageDrag} onClick={async () => {
-                  try { setPin(await send('pin', { id: item.id })); await open(item.id) } catch {}
+                  await togglePin(item.id).catch(() => {})
                 }} data-tooltip={pin === item.id ? item.title + ' — In menu bar' : item.title}>
                 <span className="side-title">{item.title}</span>{pin === item.id && <span className="pinned" role="img" aria-label="In menu bar" />}
               </button>
@@ -1252,7 +1365,7 @@ function App() {
           </section>
         </aside>
       </div>
-      <div className="page-workspace" onKeyDownCapture={event => handleHistoryKey(event, doRun)}>
+      <div className="page-workspace">
       <main ref={scroller} className="scroll" onScroll={() => {
         if (selection && !isMathBlockSelection(selection)) setSelection(null)
         if (slash) setSlash(null)
@@ -1270,7 +1383,7 @@ function App() {
             </nav>}
             <input ref={titleInput} className="page-title" aria-label="Page title" placeholder="Untitled"
               value={title} disabled={!active} onChange={event => setTitle(event.target.value)}
-              onBlur={() => rename().catch(() => {})}
+              onBlur={() => { state.current.titleDraftUndone = false; rename().catch(() => {}) }}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
             />
             <EditorContent editor={editor} className="writing" ref={writing} />

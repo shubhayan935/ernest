@@ -143,6 +143,31 @@ import Testing
     }
 }
 
+@Test func pageHistoryRestoresExactPathsWithoutReplacingExistingPages() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = try Library(root: root)
+    let page = try library.create(title: "Draft", markdown: "Text")
+    try library.setTodo(page, true)
+    _ = try library.create(title: "Child", parent: page, markdown: "Nested")
+    let renamed = try library.rename(page, title: "Essay")
+    let collision = try library.create(title: "Draft", markdown: "New draft")
+    #expect(throws: LibraryError.occupiedPage) { try library.rename(renamed, to: page) }
+    _ = try library.rename(collision, title: "Other draft")
+    #expect(try library.rename(renamed, to: page) == page)
+    let trashed = try #require(try library.remove(page))
+    defer { try? FileManager.default.removeItem(at: trashed) }
+    let replacement = try library.create(title: "Draft", markdown: "Replacement")
+    #expect(throws: LibraryError.occupiedPage) { try library.restore(page, fromTrash: trashed) }
+    #expect(try library.markdown(replacement) == "Replacement")
+    _ = try library.rename(replacement, title: "Replacement")
+    try library.restore(page, fromTrash: trashed)
+    #expect(try library.markdown(page) == "Text")
+    #expect(try library.markdown("Draft/Child.md") == "Nested")
+    #expect(try library.isTodo(page))
+    #expect(!FileManager.default.fileExists(atPath: trashed.path))
+}
+
 @Test func searchReindexesARestoredPageWithAnUnchangedModificationDate() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -21,11 +21,21 @@ test('editing shortcuts consume Cmd+Z and Cmd+Shift+Z and dispatch history once'
 
 test('history shortcuts leave text controls, composition, and other chords alone', () => {
   for (const overrides of [
-    { target: { closest: () => false } },
     { target: { closest: () => true } },
     { isComposing: true }, { metaKey: false }, { ctrlKey: true }, { altKey: true },
   ]) assert.deepEqual(press('z', overrides), [false, []])
   assert.deepEqual(press('x'), [false, []])
+})
+
+test('undo and redo dispatch from the title, sidebar, and bare document', () => {
+  for (const target of [
+    { closest: selector => selector === '.page-title' },
+    { closest: () => false },
+    {},
+  ]) {
+    assert.deepEqual(press('z', { target }), [true, ['undo']])
+    assert.deepEqual(press('Z', { target, shiftKey: true }), [true, ['redo']])
+  }
 })
 
 test('history shortcuts ignore native IME composition and IME key codes', () => {

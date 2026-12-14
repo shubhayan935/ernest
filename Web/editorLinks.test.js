@@ -120,6 +120,30 @@ test('flips or moves the preview beside the anchor to avoid nearby links', () =>
   assert.deepEqual(linkPreviewPosition(anchor, card, viewport, [above, below]), { left: 192, top: 100 })
 })
 
+test('crossing editor text does not immediately dismiss the Docs import card', () => {
+  const dom = new EventTarget()
+  const view = new EventTarget()
+  dom.ownerDocument = { defaultView: view }
+  const bounds = { top: 20, bottom: 40 }
+  const href = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit'
+  const anchor = { closest: () => anchor, getAttribute: () => href, getClientRects: () => [bounds] }
+  const text = { closest: () => null }
+  const card = { contains: target => target === card, hasAttribute: () => true }
+  const shown = []
+  const stop = observeEditorLinkHover(dom, { current: card }, link => shown.push(link))
+  function fire(target, type, element, relatedTarget) {
+    const event = new Event(type)
+    Object.defineProperty(event, 'target', { value: element })
+    target.dispatchEvent(Object.assign(event, { clientY: 30, relatedTarget }))
+  }
+  fire(dom, 'pointerover', anchor)
+  fire(dom, 'pointerout', anchor, text)
+  fire(dom, 'pointerover', text, anchor)
+  fire(view, 'pointerover', card, text)
+  assert.deepEqual(shown, [{ href, bounds }])
+  stop()
+})
+
 test('inline math linked by the editor opens its link instead of entering math editing', t => {
   const editor = new Editor({ extensions: markdownExtensions, content: '$x$', contentType: 'markdown' })
   t.after(() => editor.destroy())

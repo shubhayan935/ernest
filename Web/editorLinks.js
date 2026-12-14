@@ -51,13 +51,17 @@ export function observeEditorLinkHover(dom, card, show) {
     anchor = null
     show(null)
   }
+  const delayClose = () => {
+    clearTimeout(closeTimer)
+    closeTimer = setTimeout(close, 280)
+  }
   const over = event => {
     if (event.pointerType === 'touch' || event.buttons) return
     const next = anchorAt(event.target)
     if (anchor === next) { clearTimeout(closeTimer); return }
-    close()
     const link = editorLinkTarget(next)
     if (!link) return
+    close()
     anchor = next
     const bounds = Array.from(anchor.getClientRects()).find(rect => event.clientY >= rect.top && event.clientY <= rect.bottom)
       ?? anchor.getBoundingClientRect()
@@ -66,20 +70,15 @@ export function observeEditorLinkHover(dom, card, show) {
   const out = event => {
     if (!anchor || anchorAt(event.target) !== anchor || anchorAt(event.relatedTarget) === anchor) return
     if (card.current?.contains(event.relatedTarget)) return
-    if (card.current?.hasAttribute('data-interactive')) {
-      clearTimeout(closeTimer)
-      closeTimer = setTimeout(close, 280)
-    } else close()
+    if (card.current?.hasAttribute('data-interactive')) delayClose()
+    else close()
   }
   const cardOver = event => {
     if (card.current?.contains(event.target)) clearTimeout(closeTimer)
   }
   const cardOut = event => {
     if (card.current?.contains(event.target) && !card.current.contains(event.relatedTarget) &&
-        anchorAt(event.relatedTarget) !== anchor) {
-      clearTimeout(closeTimer)
-      closeTimer = setTimeout(close, 280)
-    }
+        anchorAt(event.relatedTarget) !== anchor) delayClose()
   }
   const pointerDown = event => { if (!card.current?.contains(event.target)) close() }
   dom.addEventListener('pointerover', over)

@@ -36,3 +36,9 @@ export function handleEditorLinkDOMClick(event, followLink) {
   event.preventDefault()
   return true
 }
+
+export function handleInlineMathLinkClick(event, followLink) {
+  if (!event.target?.closest?.('.math-inline .math-formula') || !followLink(event)) return
+  event.preventDefault()
+  event.stopPropagation()
+}

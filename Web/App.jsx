@@ -11,7 +11,7 @@ import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
-import { editorCommentThread, handleEditorLinkClick, handleEditorLinkDOMClick } from './editorLinks'
+import { editorCommentThread, handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick } from './editorLinks'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { createPageHistory } from './pageHistory'
@@ -1405,7 +1405,8 @@ function App() {
               onBlur={() => { state.current.titleDraftUndone = false; rename().catch(() => {}) }}
               onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); editor?.commands.focus('start') } }}
             />
-            <EditorContent editor={editor} className="writing" ref={writing} />
+            <EditorContent editor={editor} className="writing" ref={writing}
+              onClickCapture={event => handleInlineMathLinkClick(event, followLink)} />
           </article>
           {hasCommentPane && <aside className="comments-slot" ref={commentsLane} inert={!commentPaneOpen} aria-label="Comments"
             onKeyDown={event => {

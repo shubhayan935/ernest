@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { handleEditorLinkClick, handleEditorLinkDOMClick } from './editorLinks.js'
+import { Editor } from '@tiptap/core'
+import { markdownExtensions } from './markdown.js'
+import { handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick } from './editorLinks.js'
 
 function click(href, modifiers = {}, dragged = false, thread, commentPaneOpen = true, { detail = 1, redraw = false } = {}) {
   const target = { closest: selector => selector === '[data-thread]'
@@ -67,4 +69,26 @@ test('unsupported and malformed destinations cannot navigate the WebView', () =>
   for (const href of ['file:///example.md', 'javascript:void(0)', 'ernest://page/%GG', 'ernest://page/']) {
     assert.deepEqual(click(href), { opened: [], prevented: true, handled: false })
   }
+})
+
+test('inline math linked by the editor opens its link instead of entering math editing', t => {
+  const editor = new Editor({ extensions: markdownExtensions, content: '$x$', contentType: 'markdown' })
+  t.after(() => editor.destroy())
+  editor.commands.setTextSelection({ from: 1, to: 2 })
+  editor.commands.setLink({ href: 'ernest://page/Next%20page.md' })
+  const formula = editor.state.doc.firstChild.firstChild
+  assert.equal(formula.type.name, 'inlineMath')
+  const anchor = { getAttribute: () => formula.marks.find(mark => mark.type.name === 'link')?.attrs.href }
+  const target = { closest: selector => selector === 'a[href]' ? anchor : selector === '.math-inline .math-formula' ? target : null }
+  const opened = []
+  for (const altKey of [false, true]) {
+    const event = { target, button: 0, altKey,
+      preventDefault() { this.defaultPrevented = true },
+      stopPropagation() { this.propagationStopped = true },
+    }
+    handleInlineMathLinkClick(event, event => handleEditorLinkClick(event, false, id => opened.push(id)))
+    assert.equal(Boolean(event.defaultPrevented), !altKey)
+    assert.equal(Boolean(event.propagationStopped), !altKey)
+  }
+  assert.deepEqual(opened, ['Next page.md'])
 })

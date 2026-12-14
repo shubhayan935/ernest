@@ -5,6 +5,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { native } from './bridge'
 import { canAnchorComment, commentAtCaret, commentDraftAnchor } from './annotations'
 import { blockElements, installBlockDrag } from './blockDrag'
+import { commentNavigationShortcut } from './commentKeys'
 import { observeCommentLayout } from './commentLayout'
 import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
@@ -860,9 +861,7 @@ function App() {
       event.key === 'Enter' ? event.shiftKey ? 'resolveComment' : 'checkItem'
         : event.shiftKey && event.key === 'ArrowUp' ? 'moveUp'
         : event.shiftKey && event.key === 'ArrowDown' ? 'moveDown'
-        : event.altKey && event.key === 'ArrowUp' ? 'previousComment'
-        : event.altKey && event.key === 'ArrowDown' ? 'nextComment'
-        : null
+        : commentNavigationShortcut(event)
     ) : null
     if (shortcut) { event.preventDefault(); doRun(shortcut); return true }
     if (event.key === 'Tab' && editor.isActive('taskItem')) {
@@ -1287,7 +1286,11 @@ function App() {
             />
             <EditorContent editor={editor} className="writing" ref={writing} />
           </article>
-          {hasCommentPane && <aside className="comments-slot" ref={commentsLane} inert={!commentPaneOpen} aria-label="Comments">
+          {hasCommentPane && <aside className="comments-slot" ref={commentsLane} inert={!commentPaneOpen} aria-label="Comments"
+            onKeyDown={event => {
+              const action = commentNavigationShortcut(event)
+              if (action && !event.defaultPrevented) { event.preventDefault(); doRun(action) }
+            }}>
             {comments.map(item => <CommentCard key={item.id} item={item} atCaret={item.id === caretComment}
               select={() => { if (item.id !== selectedComment) selectComment(item.id) }}
               update={change => updateComments(comments.map(entry => entry.id === item.id ? { ...entry, ...change } : entry))} />)}

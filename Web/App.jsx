@@ -11,7 +11,7 @@ import { extensions, loadSnapshot } from './extensions'
 import { blockCommands, blocks, commands, searchCommand, vectors } from './commands'
 import { Dropdown } from './DropdownField'
 import { handleHistoryKey } from './historyKeys'
-import { editorCommentThread, handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick } from './editorLinks'
+import { editorCommentThread, handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick, observeEditorLinkHover } from './editorLinks'
 import { externalizeInlineImages, replaceInlineImages } from './imageAssets'
 import { noteKey, pasteSingleLineNote, singleLineNote } from './noteKeys'
 import { createPageHistory } from './pageHistory'
@@ -24,6 +24,7 @@ import { blockStyles, convertBlockStyle, isMathBlockSelection, observeSelectionT
 import { ConnectUpdates, Shipped, UpdateLogo, UpdateToast, Updating } from './UpdateUI'
 import { GoogleDocsLogo } from './GoogleDocs'
 import { isGoogleDocLink, pageLink } from './googleDocsLinks.js'
+import { LinkPreview } from './LinkPreview'
 import { feedbackKey, releaseNotes, restoredTabs } from './updates'
 import 'katex/dist/katex.min.css'
 import './style.css'
@@ -99,9 +100,9 @@ function App() {
   const [uploading, setUploading] = useState('')
   const [collapsed, setCollapsed] = useState(new Set())
   const [menu, setMenu] = useState(null)
-  const [docLink, setDocLink] = useState(null)
+  const [hoveredLink, setHoveredLink] = useState(null)
   const [importing, setImporting] = useState('')
-  const docLinkTimer = useRef()
+  const linkPreviewCard = useRef(null)
   const composingComment = overlay === 'comment'
   const hasCommentPane = composingComment || comments.length > 0
   const commentPaneOpen = composingComment || (!focus && showComments && hasCommentPane)
@@ -236,26 +237,11 @@ function App() {
     ])
   }, [editor, toolbarSelection, sidebar, focus])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dom = editor?.view.dom
-    if (!dom) return
-    const over = event => {
-      const anchor = event.target.closest?.('a[href]')
-      if (!anchor || !isGoogleDocLink(anchor.getAttribute('href'))) return
-      clearTimeout(docLinkTimer.current)
-      const { right, top, height } = anchor.getClientRects()[anchor.getClientRects().length - 1] ?? anchor.getBoundingClientRect()
-      setDocLink({ href: anchor.getAttribute('href'), left: right + 4, top: top + height / 2 })
-    }
-    const out = event => {
-      if (event.target.closest?.('a[href]') && !event.relatedTarget?.closest?.('.doc-link-button')) {
-        clearTimeout(docLinkTimer.current)
-        docLinkTimer.current = setTimeout(() => setDocLink(null), 280)
-      }
-    }
-    dom.addEventListener('pointerover', over)
-    dom.addEventListener('pointerout', out)
-    return () => { dom.removeEventListener('pointerover', over); dom.removeEventListener('pointerout', out) }
-  }, [editor])
+    if (!dom || overlay || menu) return
+    return observeEditorLinkHover(dom, linkPreviewCard, setHoveredLink)
+  }, [editor, active, overlay, menu, sidebar, focus])
 
   async function importGoogleDoc(href, asSubpage = false) {
     if (importing) return
@@ -276,7 +262,7 @@ function App() {
         await open(id, { newTab: true })
       }
       setNotice('Imported “' + names(id).at(-1) + '”')
-    } catch {} finally { setImporting(''); setDocLink(null) }
+    } catch {} finally { setImporting('') }
   }
   async function uploadToGoogle(id) {
     if (!id || uploading) return
@@ -1388,7 +1374,6 @@ function App() {
       <main ref={scroller} className="scroll" onScroll={() => {
         if (selection && !isMathBlockSelection(selection)) setSelection(null)
         if (slash) setSlash(null)
-        if (docLink && !importing) setDocLink(null)
       }}>
         <div className="page-area" ref={pageArea} data-comments-open={hasCommentPane ? commentPaneOpen : undefined}>
           <article ref={article}>
@@ -1434,12 +1419,9 @@ function App() {
     <div className="feedback-flag"><Button icon="flag" label="Feedback" onClick={() => doRun('feedback')} /></div>
     <input type="file" ref={imageInput} accept="image/*" hidden onChange={event => { addImage(event.target.files[0]); event.target.value = '' }} />
     {notice && <div className="notice" role="status">{notice}</div>}
-    {docLink && <button className="doc-link-button" style={{ left: docLink.left, top: docLink.top }} disabled={!!importing}
-      aria-label="Import as subpage" data-tooltip={importing ? undefined : 'Import as subpage'}
-      onPointerEnter={() => clearTimeout(docLinkTimer.current)}
-      onPointerLeave={() => { if (!importing) docLinkTimer.current = setTimeout(() => setDocLink(null), 280) }}
-      onMouseDown={event => event.preventDefault()} onClick={() => importGoogleDoc(docLink.href, true).catch(() => {})}>
-      <GoogleDocsLogo size={14} />{importing === docLink.href && <span>Importing…</span>}</button>}
+    {hoveredLink && <LinkPreview key={hoveredLink.page ?? hoveredLink.href} link={hoveredLink}
+      pageTitle={pages.find(page => page.id === hoveredLink.page)?.title} card={linkPreviewCard}
+      importing={importing} onImport={href => importGoogleDoc(href, true).catch(() => {})} />}
     <div className="update-anchor">
       <UpdateToast status={installedNotice ?? update} version={version} hidden={!installedNotice && (delayed || hideAutomaticUpdate)}
         dismiss={() => installedNotice ? setInstalledNotice(null) : dismissUpdate(updateKey)} send={sendUpdate} />

@@ -8,7 +8,7 @@ export function editorCommentThread(target) {
   return target?.closest?.('[data-thread]')?.dataset.thread
 }
 
-function editorLinkTarget(target) {
+export function editorLinkTarget(target) {
   const href = anchorAt(target)?.getAttribute('href')
   if (!href) return null
   if (href.startsWith(pagePrefix)) {
@@ -18,6 +18,72 @@ function editorLinkTarget(target) {
     } catch { return null }
   }
   return /^(https?:|mailto:)/i.test(href) ? { href } : null
+}
+
+export function linkPreviewPosition(anchor, card, viewport) {
+  const left = Math.max(8, Math.min(anchor.left, viewport.innerWidth - card.offsetWidth - 8))
+  const below = anchor.bottom + 6
+  const above = anchor.top - 6 - card.offsetHeight
+  return { left, top: viewport.innerHeight - below >= anchor.top ? below : above }
+}
+
+export function observeEditorLinkHover(dom, card, show) {
+  let anchor = null
+  let closeTimer
+  const view = dom.ownerDocument.defaultView
+  const close = () => {
+    clearTimeout(closeTimer)
+    if (!anchor) return
+    anchor = null
+    show(null)
+  }
+  const over = event => {
+    if (event.pointerType === 'touch' || event.buttons) return
+    const next = anchorAt(event.target)
+    if (anchor === next) { clearTimeout(closeTimer); return }
+    close()
+    const link = editorLinkTarget(next)
+    if (!link) return
+    anchor = next
+    const bounds = Array.from(anchor.getClientRects()).find(rect => event.clientY >= rect.top && event.clientY <= rect.bottom)
+      ?? anchor.getBoundingClientRect()
+    show({ ...link, bounds })
+  }
+  const out = event => {
+    if (!anchor || anchorAt(event.target) !== anchor || anchorAt(event.relatedTarget) === anchor) return
+    if (card.current?.contains(event.relatedTarget)) return
+    if (card.current?.hasAttribute('data-interactive')) {
+      clearTimeout(closeTimer)
+      closeTimer = setTimeout(close, 280)
+    } else close()
+  }
+  const cardOver = event => {
+    if (card.current?.contains(event.target)) clearTimeout(closeTimer)
+  }
+  const cardOut = event => {
+    if (card.current?.contains(event.target) && !card.current.contains(event.relatedTarget) &&
+        anchorAt(event.relatedTarget) !== anchor) {
+      clearTimeout(closeTimer)
+      closeTimer = setTimeout(close, 280)
+    }
+  }
+  const pointerDown = event => { if (!card.current?.contains(event.target)) close() }
+  dom.addEventListener('pointerover', over)
+  dom.addEventListener('pointerout', out)
+  view.addEventListener('pointerover', cardOver)
+  view.addEventListener('pointerout', cardOut)
+  view.addEventListener('pointerdown', pointerDown, true)
+  const dismissEvents = ['blur', 'resize', 'scroll', 'contextmenu', 'keydown', 'dragstart']
+  for (const type of dismissEvents) view.addEventListener(type, close, true)
+  return () => {
+    close()
+    dom.removeEventListener('pointerover', over)
+    dom.removeEventListener('pointerout', out)
+    view.removeEventListener('pointerover', cardOver)
+    view.removeEventListener('pointerout', cardOut)
+    view.removeEventListener('pointerdown', pointerDown, true)
+    for (const type of dismissEvents) view.removeEventListener(type, close, true)
+  }
 }
 
 export function handleEditorLinkClick(event, commentPaneOpen, openPage, openURL) {

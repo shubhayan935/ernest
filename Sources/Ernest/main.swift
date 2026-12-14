@@ -409,7 +409,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             trashedPages[token] = nil
             if let pin = trash.pin, todoPage == nil { todoPage = pin; rebuildStatus() }
             index.rebuild(library)
-            googleSync.notify()
+            googleSync.resume(restoredPage: trash.id)
             return ["id": trash.id, "pin": todoPage as Any? ?? NSNull()]
         case "todo":
             let enabled = params["enabled"] as? Bool ?? false

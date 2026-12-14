@@ -35,11 +35,13 @@ final class GoogleDocsSync {
         self.library = library
     }
 
-    /// Picks up pages whose edits hadn't reached Google before Ernest quit.
-    func resume() {
+    /// Picks up unsynced pages on launch or after a page and its subpages are restored.
+    func resume(restoredPage: String? = nil) {
+        let prefix = restoredPage.map { String($0.dropLast(3)) + "/" }
         for (page, link) in library().googleLinks() where link.dirty {
+            if let prefix, page != restoredPage, !page.hasPrefix(prefix) { continue }
             pending.insert(page)
-            schedule(page, after: 0)
+            if states[page] != .paused { schedule(page, after: 0) }
         }
         notify()
     }

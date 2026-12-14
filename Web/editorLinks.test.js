@@ -141,6 +141,13 @@ test('crossing editor text does not immediately dismiss the Docs import card', (
   fire(dom, 'pointerover', text, anchor)
   fire(view, 'pointerover', card, text)
   assert.deepEqual(shown, [{ href, bounds }])
+  let focused = false
+  card.querySelector = () => ({ focus: () => { focused = true } })
+  const tab = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab' })
+  view.dispatchEvent(tab)
+  assert.equal(focused, true)
+  assert.equal(tab.defaultPrevented, true)
+  assert.deepEqual(shown, [{ href, bounds }])
   stop()
 })
 

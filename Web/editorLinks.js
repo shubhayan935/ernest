@@ -53,7 +53,9 @@ export function observeEditorLinkHover(dom, card, show) {
   }
   const delayClose = () => {
     clearTimeout(closeTimer)
-    closeTimer = setTimeout(close, 280)
+    closeTimer = setTimeout(() => {
+      if (!card.current?.contains(dom.ownerDocument.activeElement)) close()
+    }, 280)
   }
   const over = event => {
     if (event.pointerType === 'touch' || event.buttons) return
@@ -81,12 +83,34 @@ export function observeEditorLinkHover(dom, card, show) {
         anchorAt(event.relatedTarget) !== anchor) delayClose()
   }
   const pointerDown = event => { if (!card.current?.contains(event.target)) close() }
+  const keyDown = event => {
+    const preview = card.current
+    if (event.key === 'Escape') { close(); return }
+    if (preview?.contains(event.target)) return
+    if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const button = preview?.querySelector('button:not(:disabled)')
+      if (button) {
+        event.preventDefault()
+        clearTimeout(closeTimer)
+        button.focus()
+        return
+      }
+    }
+    close()
+  }
+  const focusOut = event => {
+    if (card.current?.contains(event.target) && !card.current.contains(event.relatedTarget)) close()
+  }
+  const blur = event => { if (event.target === view) close() }
   dom.addEventListener('pointerover', over)
   dom.addEventListener('pointerout', out)
   view.addEventListener('pointerover', cardOver)
   view.addEventListener('pointerout', cardOut)
   view.addEventListener('pointerdown', pointerDown, true)
-  const dismissEvents = ['blur', 'resize', 'scroll', 'contextmenu', 'keydown', 'dragstart']
+  view.addEventListener('keydown', keyDown, true)
+  view.addEventListener('focusout', focusOut)
+  view.addEventListener('blur', blur)
+  const dismissEvents = ['resize', 'scroll', 'contextmenu', 'dragstart']
   for (const type of dismissEvents) view.addEventListener(type, close, true)
   return () => {
     close()
@@ -95,6 +119,9 @@ export function observeEditorLinkHover(dom, card, show) {
     view.removeEventListener('pointerover', cardOver)
     view.removeEventListener('pointerout', cardOut)
     view.removeEventListener('pointerdown', pointerDown, true)
+    view.removeEventListener('keydown', keyDown, true)
+    view.removeEventListener('focusout', focusOut)
+    view.removeEventListener('blur', blur)
     for (const type of dismissEvents) view.removeEventListener(type, close, true)
   }
 }

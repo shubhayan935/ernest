@@ -240,7 +240,10 @@ function App() {
   useLayoutEffect(() => {
     const dom = editor?.view.dom
     if (!dom || overlay || menu) return
-    return observeEditorLinkHover(dom, linkPreviewCard, setHoveredLink)
+    return observeEditorLinkHover(dom, linkPreviewCard, setHoveredLink, anchor => {
+      const position = dom.contains(anchor) ? editor.view.posAtDOM(anchor, 0) : null
+      editor.commands.focus(position, { scrollIntoView: false })
+    })
   }, [editor, active, overlay, menu, sidebar, focus])
 
   async function importGoogleDoc(href, asSubpage = false) {

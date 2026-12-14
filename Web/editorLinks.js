@@ -41,7 +41,7 @@ export function linkPreviewPosition(anchor, card, viewport, links = []) {
     ?? { left, top }
 }
 
-export function observeEditorLinkHover(dom, card, show) {
+export function observeEditorLinkHover(dom, card, show, restoreFocus) {
   let anchor = null
   let closeTimer
   const view = dom.ownerDocument.defaultView
@@ -85,7 +85,16 @@ export function observeEditorLinkHover(dom, card, show) {
   const pointerDown = event => { if (!card.current?.contains(event.target)) close() }
   const keyDown = event => {
     const preview = card.current
-    if (event.key === 'Escape') { close(); return }
+    if (event.key === 'Escape') {
+      const target = anchor
+      const fromCard = preview?.contains(event.target)
+      close()
+      if (fromCard && target) {
+        event.preventDefault()
+        restoreFocus(target)
+      }
+      return
+    }
     if (preview?.contains(event.target)) return
     if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       const button = preview?.querySelector('button:not(:disabled)')

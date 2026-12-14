@@ -130,11 +130,13 @@ test('crossing editor text does not immediately dismiss the Docs import card', (
   const text = { closest: () => null }
   const card = { contains: target => target === card, hasAttribute: () => true }
   const shown = []
-  const stop = observeEditorLinkHover(dom, { current: card }, link => shown.push(link))
-  function fire(target, type, element, relatedTarget) {
-    const event = new Event(type)
+  const restored = []
+  const stop = observeEditorLinkHover(dom, { current: card }, link => shown.push(link), anchor => restored.push(anchor))
+  function fire(target, type, element, relatedTarget, key) {
+    const event = new Event(type, { cancelable: true })
     Object.defineProperty(event, 'target', { value: element })
-    target.dispatchEvent(Object.assign(event, { clientY: 30, relatedTarget }))
+    target.dispatchEvent(Object.assign(event, { clientY: 30, relatedTarget, key }))
+    return event
   }
   fire(dom, 'pointerover', anchor)
   fire(dom, 'pointerout', anchor, text)
@@ -148,6 +150,10 @@ test('crossing editor text does not immediately dismiss the Docs import card', (
   assert.equal(focused, true)
   assert.equal(tab.defaultPrevented, true)
   assert.deepEqual(shown, [{ href, bounds }])
+  const escape = fire(view, 'keydown', card, null, 'Escape')
+  assert.equal(escape.defaultPrevented, true)
+  assert.deepEqual(shown, [{ href, bounds }, null])
+  assert.deepEqual(restored, [anchor])
   stop()
 })
 

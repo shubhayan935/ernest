@@ -191,10 +191,12 @@ function App() {
         files.forEach(file => app.current.addImage(file))
         return true
       },
-      handleClick(_view, _pos, event) {
-        if ((event.metaKey || !app.current.commentPaneOpen) &&
-          !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) return event.metaKey
+      handleClick(view, _pos, event) {
         const thread = editorCommentThread(event.target)
+        if ((event.metaKey || (thread && !app.current.commentPaneOpen)) &&
+          !event.altKey && !event.shiftKey && !event.ctrlKey && editorLinkTarget(event.target)) {
+          return event.metaKey || view.state.selection.empty
+        }
         if (thread) { selectComment(thread, 'marker'); setShowComments(true); return true }
         return false
       },

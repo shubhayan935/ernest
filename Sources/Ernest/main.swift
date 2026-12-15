@@ -236,6 +236,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
               let request = message.body as? [String: Any], let sequence = request["seq"] as? Int,
               let action = request["action"] as? String else { return }
         let params = request["params"] as? [String: Any] ?? [:]
+        if action == "linkPreview" {
+            let href = params["href"] as? String ?? ""
+            Task { @MainActor in
+                let preview = await LinkPreview.fetch(href)
+                respond(web, sequence, result: encoded(preview))
+            }
+            return
+        }
         if action == "search", let raw = params["hint"] as? String, !raw.isEmpty {
             Task { @MainActor in
                 var hint = hints[raw] ?? parseHint(raw)

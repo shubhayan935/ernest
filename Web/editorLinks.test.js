@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Editor } from '@tiptap/core'
 import { markdownExtensions } from './markdown.js'
-import { handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick } from './editorLinks.js'
+import { handleEditorLinkClick, handleEditorLinkDOMClick, handleInlineMathLinkClick, linkPreviewPosition, observeEditorLinkHover } from './editorLinks.js'
 
 function click(href, modifiers = {}, dragged = false, thread, commentPaneOpen = true, { detail = 1, redraw = false } = {}) {
   const target = { closest: selector => selector === '[data-thread]'
@@ -69,6 +69,92 @@ test('unsupported and malformed destinations cannot navigate the WebView', () =>
   for (const href of ['file:///example.md', 'javascript:void(0)', 'ernest://page/%GG', 'ernest://page/']) {
     assert.deepEqual(click(href), { opened: [], prevented: true, handled: false })
   }
+})
+
+test('hover shows the pointed line of a wrapped link and dismisses cleanly', () => {
+  const dom = new EventTarget()
+  const view = new EventTarget()
+  dom.ownerDocument = { defaultView: view }
+  const first = { left: 80, top: 20, bottom: 40 }
+  const second = { left: 20, top: 40, bottom: 60 }
+  const shown = []
+  const stop = observeEditorLinkHover(dom, { current: null }, link => shown.push(link))
+  const anchor = {
+    closest: selector => selector === 'a[href]' ? anchor : null,
+    getAttribute: () => 'ernest://page/Nested%20page.md',
+    getClientRects: () => [first, second],
+  }
+  const fire = (type, pointerType, relatedTarget) => {
+    const event = new Event(type)
+    Object.defineProperty(event, 'target', { value: anchor })
+    dom.dispatchEvent(Object.assign(event, { pointerType, clientY: 42, relatedTarget }))
+  }
+  fire('pointerover', 'touch')
+  assert.deepEqual(shown, [])
+  fire('pointerover', 'mouse')
+  fire('pointerout', 'mouse', anchor)
+  assert.deepEqual(shown, [{ page: 'Nested page.md', bounds: second }])
+  view.dispatchEvent(new Event('scroll'))
+  assert.equal(shown.at(-1), null)
+  fire('pointerover', 'mouse')
+  stop()
+  assert.equal(shown.at(-1), null)
+  fire('pointerover', 'mouse')
+  assert.equal(shown.length, 4)
+})
+
+test('positions the link preview away from the nearest vertical edge and inside the viewport', () => {
+  const viewport = { innerWidth: 600, innerHeight: 400 }
+  const card = { offsetWidth: 260, offsetHeight: 160 }
+  assert.deepEqual(linkPreviewPosition({ left: 24, top: 60, bottom: 80 }, card, viewport), { left: 24, top: 86 })
+  assert.deepEqual(linkPreviewPosition({ left: 512, top: 370, bottom: 390 }, card, viewport), { left: 332, top: 204 })
+})
+
+test('flips or moves the preview beside the anchor to avoid nearby links', () => {
+  const viewport = { innerWidth: 600, innerHeight: 400 }
+  const card = { offsetWidth: 260, offsetHeight: 40 }
+  const anchor = { left: 100, right: 180, top: 100, bottom: 120 }
+  const below = { left: 100, right: 160, top: 132, bottom: 152 }
+  const above = { left: 100, right: 160, top: 68, bottom: 88 }
+  assert.deepEqual(linkPreviewPosition(anchor, card, viewport, [below]), { left: 100, top: 54 })
+  assert.deepEqual(linkPreviewPosition(anchor, card, viewport, [above, below]), { left: 192, top: 100 })
+})
+
+test('crossing editor text does not immediately dismiss the Docs import card', () => {
+  const dom = new EventTarget()
+  const view = new EventTarget()
+  dom.ownerDocument = { defaultView: view }
+  const bounds = { top: 20, bottom: 40 }
+  const href = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit'
+  const anchor = { closest: () => anchor, getAttribute: () => href, getClientRects: () => [bounds] }
+  const text = { closest: () => null }
+  const card = { contains: target => target === card, hasAttribute: () => true }
+  const shown = []
+  const restored = []
+  const stop = observeEditorLinkHover(dom, { current: card }, link => shown.push(link), anchor => restored.push(anchor))
+  function fire(target, type, element, relatedTarget, key) {
+    const event = new Event(type, { cancelable: true })
+    Object.defineProperty(event, 'target', { value: element })
+    target.dispatchEvent(Object.assign(event, { clientY: 30, relatedTarget, key }))
+    return event
+  }
+  fire(dom, 'pointerover', anchor)
+  fire(dom, 'pointerout', anchor, text)
+  fire(dom, 'pointerover', text, anchor)
+  fire(view, 'pointerover', card, text)
+  assert.deepEqual(shown, [{ href, bounds }])
+  let focused = false
+  card.querySelector = () => ({ focus: () => { focused = true } })
+  const tab = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab' })
+  view.dispatchEvent(tab)
+  assert.equal(focused, true)
+  assert.equal(tab.defaultPrevented, true)
+  assert.deepEqual(shown, [{ href, bounds }])
+  const escape = fire(view, 'keydown', card, null, 'Escape')
+  assert.equal(escape.defaultPrevented, true)
+  assert.deepEqual(shown, [{ href, bounds }, null])
+  assert.deepEqual(restored, [anchor])
+  stop()
 })
 
 test('inline math linked by the editor opens its link instead of entering math editing', t => {

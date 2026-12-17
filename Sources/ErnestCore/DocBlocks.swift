@@ -6,6 +6,7 @@ public struct DocSpan: Equatable, Sendable {
     public var text: String
     public var bold = false, italic = false, strike = false, code = false, math = false
     public var link: String?
+    var alternateMathWeight = false
 
     public init(_ text: String, bold: Bool = false, italic: Bool = false, strike: Bool = false, code: Bool = false, math: Bool = false, link: String? = nil) {
         self.text = text
@@ -18,7 +19,8 @@ public struct DocSpan: Equatable, Sendable {
     }
 
     func sameStyle(_ other: DocSpan) -> Bool {
-        bold == other.bold && italic == other.italic && strike == other.strike && code == other.code && math == other.math && link == other.link
+        bold == other.bold && italic == other.italic && strike == other.strike && code == other.code
+            && math == other.math && alternateMathWeight == other.alternateMathWeight && link == other.link
     }
 }
 
@@ -67,7 +69,8 @@ public enum DocBlocks {
 
     static func key(_ spans: [DocSpan]) -> String {
         spans.map { span in
-            (span.bold ? "b" : "") + (span.italic ? "i" : "") + (span.strike ? "s" : "") + (span.code ? "c" : "") + (span.math ? "m" : "")
+            let math = span.math ? (span.alternateMathWeight ? "m2" : "m") : ""
+            return (span.bold ? "b" : "") + (span.italic ? "i" : "") + (span.strike ? "s" : "") + (span.code ? "c" : "") + math
                 + "\u{1c}" + span.text + "\u{1c}" + (span.link ?? "")
         }.joined(separator: "\u{1d}")
     }
@@ -272,7 +275,16 @@ public enum DocBlocks {
 
     static func pieces(_ text: String, inTable: Bool = false, link: (String) -> String?) -> [Piece] {
         let chars = Array(text)
-        return inline(chars, chars.startIndex, chars.endIndex, DocSpan(""), inTable: inTable, link: link)
+        var previousMathWeight: Bool?
+        return inline(chars, chars.startIndex, chars.endIndex, DocSpan(""), inTable: inTable, link: link).map { piece in
+            guard case var .span(span) = piece, span.math else {
+                previousMathWeight = nil
+                return piece
+            }
+            span.alternateMathWeight = previousMathWeight == false
+            previousMathWeight = span.alternateMathWeight
+            return .span(span)
+        }
     }
 
     private static let namedEntities = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{a0}"]
@@ -504,9 +516,14 @@ public enum DocBlocks {
     // MARK: Google Docs
 
     static let mathFont = "STIX Two Text"
+    static let alternateMathWeight = 500
 
     static func isMath(_ style: [String: Any]) -> Bool {
         (style["weightedFontFamily"] as? [String: Any])?["fontFamily"] as? String == mathFont
+    }
+
+    static func hasAlternateMathWeight(_ style: [String: Any]) -> Bool {
+        (style["weightedFontFamily"] as? [String: Any])?["weight"] as? Int == alternateMathWeight
     }
 
     static func displayMath(in paragraph: [String: Any]) -> String? {
@@ -597,6 +614,7 @@ public enum DocBlocks {
                 span.strike = style["strikethrough"] as? Bool ?? false
                 span.code = GoogleDocs.isMonospace(style)
                 span.math = isMath(style)
+                span.alternateMathWeight = span.math && hasAlternateMathWeight(style)
                 if let value = style["link"] as? [String: Any] {
                     if let url = value["url"] as? String { span.link = link(url) }
                     else if let tab = value["tabId"] as? String { span.link = "tab:" + tab }

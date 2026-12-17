@@ -221,7 +221,9 @@ public struct GoogleDocsEdit {
             if span.italic { style["italic"] = true; fields.append("italic") }
             if span.strike { style["strikethrough"] = true; fields.append("strikethrough") }
             if span.code || span.math {
-                style["weightedFontFamily"] = ["fontFamily": span.math ? DocBlocks.mathFont : "Roboto Mono"]
+                var font: [String: Any] = ["fontFamily": span.math ? DocBlocks.mathFont : "Roboto Mono"]
+                if span.alternateMathWeight { font["weight"] = DocBlocks.alternateMathWeight }
+                style["weightedFontFamily"] = font
                 fields.append("weightedFontFamily")
             }
             if let link = span.link.flatMap(Self.docsLink) { style["link"] = link; fields.append("link") }

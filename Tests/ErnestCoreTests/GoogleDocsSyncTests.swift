@@ -311,6 +311,19 @@ private final class MockGoogle: @unchecked Sendable {
     #expect(DocBlocks.parse(imported.markdown) == [expected])
 }
 
+@Test func touchingInlineEquationsRoundTripThroughTheDocsAPI() async throws {
+    let mock = try await MockGoogle()
+    let id = try #require(try await mock.call("/v1/documents", ["title": "Touching equations"]).1["documentId"] as? String)
+    let markdown = "Before $x$$y$$z$ after"
+    let blocks = DocBlocks.parse(markdown)
+    guard case let .paragraph(_, _, spans) = blocks.first else { Issue.record("Expected a paragraph"); return }
+    #expect(spans.filter(\.math).map(\.text) == ["x", "y", "z"])
+    try await mock.sync(id, tab: "t.0", markdown)
+    let imported = try #require(GoogleDocs.parse(try await mock.document(id)).tabs.first)
+    #expect(imported.markdown == markdown + "\n")
+    #expect(try await mock.sync(id, tab: "t.0", imported.markdown) == 0)
+}
+
 @Test func remoteCodeIndentationChangesTheSyncSignature() {
     func tab(indent: String) -> [String: Any] {
         let style = ["weightedFontFamily": ["fontFamily": "Roboto Mono"]]

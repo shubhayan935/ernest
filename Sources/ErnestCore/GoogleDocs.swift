@@ -343,6 +343,7 @@ private struct Converter {
     private struct Run {
         var text: String
         var bold = false, italic = false, strike = false, code = false, math = false
+        var alternateMathWeight = false
         var link: String?
     }
 
@@ -357,6 +358,7 @@ private struct Converter {
                 run.strike = style["strikethrough"] as? Bool ?? false
                 run.code = GoogleDocs.isMonospace(style)
                 run.math = DocBlocks.isMath(style)
+                run.alternateMathWeight = run.math && DocBlocks.hasAlternateMathWeight(style)
                 run.link = link(style["link"] as? [String: Any])
                 runs.append(run)
             } else if let rich = element["richLink"] as? [String: Any],
@@ -375,7 +377,8 @@ private struct Converter {
         var merged: [Run] = []
         for run in runs {
             if var last = merged.last, !run.text.hasPrefix("\u{0}"), !last.text.hasPrefix("\u{0}"),
-               last.bold == run.bold, last.italic == run.italic, last.strike == run.strike, last.code == run.code, last.math == run.math, last.link == run.link {
+               last.bold == run.bold, last.italic == run.italic, last.strike == run.strike, last.code == run.code, last.math == run.math,
+               last.alternateMathWeight == run.alternateMathWeight, last.link == run.link {
                 last.text += run.text
                 merged[merged.count - 1] = last
             } else {

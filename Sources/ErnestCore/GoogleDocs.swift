@@ -345,6 +345,10 @@ private struct Converter {
         var bold = false, italic = false, strike = false, code = false, math = false
         var alternateMathWeight = false
         var link: String?
+
+        func sharesMarks(with other: Run) -> Bool {
+            bold == other.bold && italic == other.italic && strike == other.strike && link == other.link
+        }
     }
 
     private mutating func inline(_ elements: [[String: Any]], inTable: Bool = false) -> String {
@@ -377,19 +381,28 @@ private struct Converter {
         var merged: [Run] = []
         for run in runs {
             if var last = merged.last, !run.text.hasPrefix("\u{0}"), !last.text.hasPrefix("\u{0}"),
-               last.bold == run.bold, last.italic == run.italic, last.strike == run.strike, last.code == run.code, last.math == run.math,
-               last.alternateMathWeight == run.alternateMathWeight, last.link == run.link {
+               last.sharesMarks(with: run), last.code == run.code, last.math == run.math, last.alternateMathWeight == run.alternateMathWeight {
                 last.text += run.text
                 merged[merged.count - 1] = last
             } else {
                 merged.append(run)
             }
         }
-        return merged.map { render($0, inTable: inTable) }.joined().replacingOccurrences(of: "\u{0b}", with: "\\\n")
+        var groups: [(run: Run, followingMath: [String])] = []
+        for run in merged {
+            if let first = groups.last?.run, first.math, run.math, first.sharesMarks(with: run),
+               first.text.last?.isWhitespace == false, run.text.first?.isWhitespace == false, run.text.last?.isWhitespace == false {
+                groups[groups.count - 1].followingMath.append(run.text)
+            } else {
+                groups.append((run, []))
+            }
+        }
+        return groups.map { render($0.run, inTable: inTable, followingMath: $0.followingMath) }.joined()
+            .replacingOccurrences(of: "\u{0b}", with: "\\\n")
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private func render(_ run: Run, inTable: Bool) -> String {
+    private func render(_ run: Run, inTable: Bool, followingMath: [String] = []) -> String {
         if run.text.hasPrefix("\u{0}") { return String(run.text.dropFirst()) }
         let core = run.text.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         guard !core.isEmpty else { return run.text }
@@ -408,7 +421,7 @@ private struct Converter {
             let padding = core.first == "`" || core.last == "`" ? " " : ""
             text = fence + padding + core + padding + fence
         } else if run.math {
-            text = "$" + DocBlocks.encodeInlineMath(core, inTable: inTable) + "$"
+            text = ([core] + followingMath).map { "$" + DocBlocks.encodeInlineMath($0, inTable: inTable) + "$" }.joined()
         } else {
             text = GoogleDocs.escape(core)
         }

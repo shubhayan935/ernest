@@ -208,7 +208,9 @@ public enum GoogleDocs {
     static func escape(_ text: String) -> String {
         var result = ""
         for character in text {
-            if "\\`*_[]<>~|".contains(character) { result.append("\\") }
+            if character == "&" { result += "&amp;"; continue }
+            if character == "\u{a0}" { result += "&#160;"; continue }
+            if "\\`*_[]<>~|$".contains(character) { result.append("\\") }
             result.append(character)
         }
         return result
@@ -250,6 +252,11 @@ private struct Converter {
                 continue
             }
             if let paragraph = element["paragraph"] as? [String: Any] {
+                if let equation = DocBlocks.displayMath(in: paragraph) {
+                    flushList()
+                    output.append("$$\n" + equation.replacingOccurrences(of: "\u{0b}", with: "\n") + "\n$$")
+                    continue
+                }
                 let style = paragraph["paragraphStyle"] as? [String: Any] ?? [:]
                 let elements = paragraph["elements"] as? [[String: Any]] ?? []
                 if elements.contains(where: { $0["horizontalRule"] != nil }) {
@@ -335,7 +342,7 @@ private struct Converter {
 
     private struct Run {
         var text: String
-        var bold = false, italic = false, strike = false, code = false
+        var bold = false, italic = false, strike = false, code = false, math = false
         var link: String?
     }
 
@@ -349,6 +356,7 @@ private struct Converter {
                 run.italic = style["italic"] as? Bool ?? false
                 run.strike = style["strikethrough"] as? Bool ?? false
                 run.code = GoogleDocs.isMonospace(style)
+                run.math = DocBlocks.isMath(style)
                 run.link = link(style["link"] as? [String: Any])
                 runs.append(run)
             } else if let rich = element["richLink"] as? [String: Any],
@@ -367,7 +375,7 @@ private struct Converter {
         var merged: [Run] = []
         for run in runs {
             if var last = merged.last, !run.text.hasPrefix("\u{0}"), !last.text.hasPrefix("\u{0}"),
-               last.bold == run.bold, last.italic == run.italic, last.strike == run.strike, last.code == run.code, last.link == run.link {
+               last.bold == run.bold, last.italic == run.italic, last.strike == run.strike, last.code == run.code, last.math == run.math, last.link == run.link {
                 last.text += run.text
                 merged[merged.count - 1] = last
             } else {
@@ -380,7 +388,7 @@ private struct Converter {
 
     private func render(_ run: Run) -> String {
         if run.text.hasPrefix("\u{0}") { return String(run.text.dropFirst()) }
-        let core = run.text.trimmingCharacters(in: .whitespaces)
+        let core = run.text.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         guard !core.isEmpty else { return run.text }
         let leading = String(run.text.prefix { $0 == " " || $0 == "\t" })
         let trailing = String(run.text.reversed().prefix { $0 == " " || $0 == "\t" })
@@ -396,6 +404,8 @@ private struct Converter {
             }
             let padding = core.first == "`" || core.last == "`" ? " " : ""
             text = fence + padding + core + padding + fence
+        } else if run.math {
+            text = "$" + DocBlocks.encodeInlineMath(core) + "$"
         } else {
             text = GoogleDocs.escape(core)
         }

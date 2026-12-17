@@ -292,6 +292,25 @@ private final class MockGoogle: @unchecked Sendable {
     #expect(try await mock.sync(id, tab: "t.0", imported.markdown) == 0)
 }
 
+@Test func tableMathPipesRoundTripThroughTheDocsAPI() async throws {
+    let mock = try await MockGoogle()
+    let id = try #require(try await mock.call("/v1/documents", ["title": "Table equations"]).1["documentId"] as? String)
+    let markdown = #"""
+    | Formula | Notes |
+    | --- | --- |
+    | $a\|b$ and $\left\\\|x\right\\\|$ | next cell |
+    """#
+    let expected = DocBlock.table([
+        [[DocSpan("Formula")], [DocSpan("Notes")]],
+        [[DocSpan("a|b", math: true), DocSpan(" and "), DocSpan(#"\left\|x\right\|"#, math: true)], [DocSpan("next cell")]],
+    ])
+    #expect(DocBlocks.parse(markdown) == [expected])
+    try await mock.sync(id, tab: "t.0", markdown)
+    let imported = try #require(GoogleDocs.parse(try await mock.document(id)).tabs.first)
+    #expect(imported.markdown.contains(#"| $a\|b$ and $\left\\\|x\right\\\|$ | next cell |"#))
+    #expect(DocBlocks.parse(imported.markdown) == [expected])
+}
+
 @Test func remoteCodeIndentationChangesTheSyncSignature() {
     func tab(indent: String) -> [String: Any] {
         let style = ["weightedFontFamily": ["fontFamily": "Roboto Mono"]]

@@ -262,7 +262,7 @@ public enum DocBlocks {
         cells.append(current)
         if cells.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { cells.removeFirst() }
         if cells.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { cells.removeLast() }
-        return cells.map { normalize(pieces($0.trimmingCharacters(in: .whitespaces), link: link).compactMap(\.span)) }
+        return cells.map { normalize(pieces($0.trimmingCharacters(in: .whitespaces), inTable: true, link: link).compactMap(\.span)) }
     }
 
     enum Piece {
@@ -270,9 +270,9 @@ public enum DocBlocks {
         var span: DocSpan? { if case let .span(span) = self { span } else { nil } }
     }
 
-    static func pieces(_ text: String, link: (String) -> String?) -> [Piece] {
+    static func pieces(_ text: String, inTable: Bool = false, link: (String) -> String?) -> [Piece] {
         let chars = Array(text)
-        return inline(chars, chars.startIndex, chars.endIndex, DocSpan(""), link: link)
+        return inline(chars, chars.startIndex, chars.endIndex, DocSpan(""), inTable: inTable, link: link)
     }
 
     private static let namedEntities = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{a0}"]
@@ -297,13 +297,19 @@ public enum DocBlocks {
         text.firstMatch(of: #/^(?:\\relax )*\.?[0-9]/#) != nil
     }
 
-    static func encodeInlineMath(_ text: String) -> String {
-        let encoded = text.replacing(#/\\.|[&$`]/#) { match in
+    static func encodeInlineMath(_ text: String, inTable: Bool) -> String {
+        var encoded = text.replacing(#/\\.|[&$`]/#) { match in
             switch match.0 {
             case "&": "&amp;"
             case "$": "&#36;"
             case "`": "&#96;"
             default: String(match.0)
+            }
+        }
+        if inTable {
+            encoded = encoded.replacing(#/(\\*)\|/#) { match in
+                let slashes = String(match.1)
+                return slashes + slashes + "\\|"
             }
         }
         return startsNumericLatex(text) ? "\\relax " + encoded : encoded
@@ -335,7 +341,8 @@ public enum DocBlocks {
         return nil
     }
 
-    private static func inline(_ c: [Character], _ from: Int, _ to: Int, _ style: DocSpan, link: (String) -> String?) -> [Piece] {
+    private static func inline(_ c: [Character], _ from: Int, _ to: Int, _ style: DocSpan,
+                               inTable: Bool, link: (String) -> String?) -> [Piece] {
         var result: [Piece] = []
         var literal = ""
         func emit() {
@@ -403,7 +410,9 @@ public enum DocBlocks {
                 if let (formula, end) = inlineMath(c, at: i, to: to) {
                     emit()
                     var span = style
-                    span.text = formula
+                    span.text = inTable ? formula.replacing(#/(\\*)\|/#) {
+                        String(repeating: "\\", count: $0.1.count / 2) + "|"
+                    } : formula
                     span.math = true
                     result.append(.span(span))
                     i = end
@@ -449,7 +458,7 @@ public enum DocBlocks {
                 emit()
                 var inner = style
                 inner.link = link(target.url)
-                result += inline(c, i + 1, close, inner, link: link)
+                result += inline(c, i + 1, close, inner, inTable: inTable, link: link)
                 i = target.end
                 continue
             }
@@ -479,7 +488,7 @@ public enum DocBlocks {
                 emit()
                 var inner = style
                 apply(&inner)
-                result += inline(c, i + token.count, end, inner, link: link)
+                result += inline(c, i + token.count, end, inner, inTable: inTable, link: link)
                 i = end + token.count
                 matched = true
                 break

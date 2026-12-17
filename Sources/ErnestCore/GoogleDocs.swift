@@ -335,7 +335,7 @@ private struct Converter {
     private mutating func cellText(_ content: [[String: Any]]) -> String {
         content.compactMap { element -> String? in
             guard let paragraph = element["paragraph"] as? [String: Any] else { return nil }
-            let text = inline(paragraph["elements"] as? [[String: Any]] ?? [])
+            let text = inline(paragraph["elements"] as? [[String: Any]] ?? [], inTable: true)
             return text.isEmpty ? nil : text
         }.joined(separator: " ").replacingOccurrences(of: "\\\n", with: " ")
     }
@@ -346,7 +346,7 @@ private struct Converter {
         var link: String?
     }
 
-    private mutating func inline(_ elements: [[String: Any]]) -> String {
+    private mutating func inline(_ elements: [[String: Any]], inTable: Bool = false) -> String {
         var runs: [Run] = []
         for element in elements {
             if let textRun = element["textRun"] as? [String: Any] {
@@ -382,11 +382,11 @@ private struct Converter {
                 merged.append(run)
             }
         }
-        return merged.map(render).joined().replacingOccurrences(of: "\u{0b}", with: "\\\n")
+        return merged.map { render($0, inTable: inTable) }.joined().replacingOccurrences(of: "\u{0b}", with: "\\\n")
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private func render(_ run: Run) -> String {
+    private func render(_ run: Run, inTable: Bool) -> String {
         if run.text.hasPrefix("\u{0}") { return String(run.text.dropFirst()) }
         let core = run.text.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         guard !core.isEmpty else { return run.text }
@@ -399,13 +399,13 @@ private struct Converter {
                 return run.text.components(separatedBy: "\u{0b}").map { line in
                     var part = run
                     part.text = line
-                    return render(part)
+                    return render(part, inTable: inTable)
                 }.joined(separator: "\u{0b}")
             }
             let padding = core.first == "`" || core.last == "`" ? " " : ""
             text = fence + padding + core + padding + fence
         } else if run.math {
-            text = "$" + DocBlocks.encodeInlineMath(core) + "$"
+            text = "$" + DocBlocks.encodeInlineMath(core, inTable: inTable) + "$"
         } else {
             text = GoogleDocs.escape(core)
         }

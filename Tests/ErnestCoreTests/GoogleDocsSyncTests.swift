@@ -324,6 +324,18 @@ private final class MockGoogle: @unchecked Sendable {
     #expect(try await mock.sync(id, tab: "t.0", imported.markdown) == 0)
 }
 
+@Test func linkAddedToDisplayEquationChangesTheSyncSignature() {
+    func tab(linked: Bool) -> [String: Any] {
+        var style: [String: Any] = ["weightedFontFamily": ["fontFamily": DocBlocks.mathFont]]
+        if linked { style["link"] = ["url": "https://example.com/equation"] }
+        let elements = [["textRun": ["content": "x^2\n", "textStyle": style]]]
+        return ["body": ["content": [["paragraph": ["elements": elements, "paragraphStyle": ["alignment": "CENTER"]]]]]]
+    }
+    let synced = DocBlocks.signature(DocBlocks.parse("$$\nx^2\n$$"))
+    #expect(DocBlocks.matchesSyncedSignature(synced, in: tab(linked: false)))
+    #expect(!DocBlocks.matchesSyncedSignature(synced, in: tab(linked: true)))
+}
+
 @Test func remoteCodeIndentationChangesTheSyncSignature() {
     func tab(indent: String) -> [String: Any] {
         let style = ["weightedFontFamily": ["fontFamily": "Roboto Mono"]]

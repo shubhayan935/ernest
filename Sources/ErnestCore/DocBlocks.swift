@@ -534,7 +534,8 @@ public enum DocBlocks {
             guard let run = element["textRun"] as? [String: Any] else { return nil }
             let content = (run["content"] as? String ?? "").replacingOccurrences(of: "\n", with: "")
             guard !content.isEmpty else { continue }
-            guard isMath(run["textStyle"] as? [String: Any] ?? [:]) else { return nil }
+            let textStyle = run["textStyle"] as? [String: Any] ?? [:]
+            guard isMath(textStyle), textStyle["link"] == nil else { return nil }
             text += content
         }
         return text.isEmpty ? nil : text
